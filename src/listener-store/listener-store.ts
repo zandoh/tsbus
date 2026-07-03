@@ -7,8 +7,9 @@ import type {
 } from "./listener-store.types";
 
 /**
- * Internal listener structure with metadata
- * Contains additional tracking information not exposed publicly
+ * Internal listener record with metadata
+ * Owned and mutated exclusively by the listener store — other modules treat
+ * records as read-only and report executions via `recordRun`
  * @template T - The type of payload this listener handles
  */
 export interface Listener<T = unknown> {
@@ -45,16 +46,26 @@ interface ListenerStore {
   removeById(listenerId: symbol): string | undefined;
   /** Remove all listeners for an event, or all listeners if no event specified */
   removeAll(event?: string): Array<[string, symbol]>;
-  /** Get all listeners that match a given event */
-  getMatching(event: string): Listener[];
+  /**
+   * Get all listeners that match a given event.
+   * May return live internal arrays (zero copy) — callers must not mutate them.
+   */
+  getMatching(event: string): readonly Listener[];
   /** Get all registered listeners, optionally filtered by event */
   getAll(event?: string): ListenerMap;
-  /** Update execution statistics for a listener */
-  updateStats(listenerId: symbol, duration: number): void;
-  /** Mark a listener for removal (batch operation) */
-  markForRemoval(listenerId: symbol): void;
-  /** Remove all marked listeners */
-  removeMarked(): void;
+  /**
+   * Record a successful handler run: bumps execution stats and marks
+   * once-listeners as expired. Failed runs are not recorded — errored
+   * once-listeners stay armed and stats count successful runs only.
+   */
+  recordRun(listener: Listener, duration: number): void;
+  /**
+   * Remove listeners expired via `recordRun` and return their
+   * `[pattern, listenerId]` pairs, or null if none had expired.
+   * Kept separate from `recordRun` so the emit loop can defer removal
+   * until no iteration is in flight over the live arrays.
+   */
+  sweepExpired(): Array<[string, symbol]> | null;
 }
 
 /** Binary search for insertion index to maintain priority-FIFO order */
@@ -318,38 +329,34 @@ export function createListenerStore(patternMatcher: PatternMatcher): ListenerSto
       return result;
     },
 
-    updateStats(listenerId: symbol, duration: number): void {
-      const entry = listenerIndex.get(listenerId);
-      if (!entry) return;
-
-      const listeners = entry.map.get(entry.pattern);
-      if (!listeners) return;
-
-      const listener = listeners.find((l) => l.id === listenerId);
-      if (listener) {
-        listener.executionCount++;
-        listener.totalDuration += duration;
+    recordRun(listener: Listener, duration: number): void {
+      listener.executionCount++;
+      listener.totalDuration += duration;
+      if (listener.once) {
+        markedForRemoval.add(listener.id);
       }
     },
 
-    markForRemoval(listenerId: symbol): void {
-      markedForRemoval.add(listenerId);
-    },
-
-    removeMarked(): void {
+    sweepExpired(): Array<[string, symbol]> | null {
       if (markedForRemoval.size === 0) {
-        return;
+        return null;
       }
 
-      // Clean reverse index for marked listeners
+      const removed: Array<[string, symbol]> = [];
       for (const listenerId of markedForRemoval) {
-        removeFromIndex(listenerId);
+        const entry = listenerIndex.get(listenerId);
+        // No index entry: already removed manually (off/offAll) before the sweep
+        if (entry) {
+          removed.push([entry.pattern, listenerId]);
+          removeFromIndex(listenerId);
+        }
       }
 
       removeMarkedFromMap(exactMatches);
       removeMarkedFromMap(wildcardPatterns);
 
       markedForRemoval.clear();
+      return removed;
     },
   };
 }

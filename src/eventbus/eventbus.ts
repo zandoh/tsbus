@@ -12,19 +12,34 @@ import type { EventBus, EventBusConfig, EventMap } from "./eventbus.types";
 /** Cached resolved promise — avoids allocation on the sync fast path */
 const RESOLVED: Promise<void> = Promise.resolve();
 
+/** A handler failure captured during the emit loop, reported to plugins afterwards */
+interface EmitError {
+  error: unknown;
+  listenerId: symbol;
+}
+
+/** A thenable handed off from the sync loop to the async continuation */
+interface Handoff {
+  pending: PromiseLike<void>;
+  listener: Listener;
+  startTime: number;
+  nextIndex: number;
+}
+
 export function createEventBus<TEventMap extends EventMap = EventMap>(
   config?: EventBusConfig<TEventMap>,
 ): EventBus<TEventMap> {
   const patternMatcher = createPatternMatcher();
   const listenerStore = createListenerStore(patternMatcher);
   const trackStats = config?.trackStats ?? false;
+  const reportError = config?.onError;
 
   // Null plugin manager — only create when plugins are configured
   const hasPlugins = (config?.plugins?.length ?? 0) > 0;
   let pluginManager: PluginManager<TEventMap> | undefined;
   if (hasPlugins) {
     pluginManager = createPluginManager<TEventMap>(config!.plugins!);
-    pluginManager.callHook("onInit");
+    pluginManager.init();
   }
 
   const subscribe = (
@@ -35,13 +50,13 @@ export function createEventBus<TEventMap extends EventMap = EventMap>(
     const listenerId = listenerStore.add(pattern, handler, options);
 
     if (hasPlugins) {
-      pluginManager!.callHook("onSubscribe", pattern, listenerId);
+      pluginManager!.subscribe(pattern, listenerId);
     }
 
     return (): void => {
-      listenerStore.remove(pattern, listenerId);
-      if (hasPlugins) {
-        pluginManager!.callHook("onUnsubscribe", pattern, listenerId);
+      // Guard against double-unsubscribe notifying plugins twice
+      if (listenerStore.remove(pattern, listenerId) && hasPlugins) {
+        pluginManager!.unsubscribe(pattern, listenerId);
       }
     };
   };
@@ -73,128 +88,150 @@ export function createEventBus<TEventMap extends EventMap = EventMap>(
     });
   };
 
-  /**
-   * Async continuation for the fast path — called when a handler returns a thenable.
-   * Finishes awaiting `pendingResult`, then continues the remaining listeners.
-   */
-  async function emitAsyncFrom<K extends keyof TEventMap>(
-    _event: K,
-    payload: TEventMap[K],
-    listeners: Listener[],
-    startIndex: number,
-    pendingResult: PromiseLike<void>,
-    currentListener: Listener,
-  ): Promise<void> {
-    // Finish the pending handler
-    try {
-      await pendingResult;
-      currentListener.executionCount++;
-      if (currentListener.once) {
-        listenerStore.removeById(currentListener.id);
-      }
-    } catch {
-      // Error in async handler — don't remove once-listener
-    }
+  // ——— The emit loop: one implementation shared by every path ———
 
+  /**
+   * Emits currently iterating the store's live listener arrays. Expired
+   * once-listeners are swept only when this reaches zero, so removal never
+   * splices an array out from under a running loop (including re-entrant
+   * emits from inside a handler).
+   */
+  let emitDepth = 0;
+
+  // Local bindings shave a property lookup per listener on the hot path
+  const recordRun = listenerStore.recordRun;
+  const getMatching = listenerStore.getMatching;
+
+  /**
+   * A handler threw or rejected: report and move on. The run is not recorded,
+   * so errored once-listeners stay armed and stats count successful runs only.
+   */
+  const settleFailure = (
+    event: string,
+    payload: unknown,
+    listener: Listener,
+    error: unknown,
+    errors: EmitError[] | undefined,
+  ): void => {
+    if (reportError) {
+      try {
+        reportError(event, payload, error, listener.id);
+      } catch {
+        // Error reporting must never break the emit loop
+      }
+    }
+    errors?.push({ error, listenerId: listener.id });
+  };
+
+  /**
+   * Run listeners[startIndex..] synchronously until one returns a thenable.
+   * Returns a handoff for the async continuation, or null when all done.
+   */
+  const runFrom = (
+    event: string,
+    payload: unknown,
+    listeners: readonly Listener[],
+    startIndex: number,
+    errors: EmitError[] | undefined,
+  ): Handoff | null => {
     for (let i = startIndex; i < listeners.length; i++) {
       const listener = listeners[i]!;
+      // Expired once-listener awaiting sweep (e.g. a re-entrant emit ran it)
+      if (listener.once && listener.executionCount > 0) continue;
+      const startTime = trackStats ? Date.now() : 0;
       try {
         const result = listener.handler(payload);
+        // Thenable detection — hand off to the async continuation
         if (result && typeof (result as PromiseLike<void>).then === "function") {
-          try {
-            // eslint-disable-next-line no-await-in-loop -- sequential execution preserves listener ordering guarantees
-            await result;
-            listener.executionCount++;
-            if (listener.once) {
-              listenerStore.removeById(listener.id);
-            }
-          } catch {
-            // Error in async handler — don't remove once-listener
-          }
-        } else {
-          listener.executionCount++;
-          if (listener.once) {
-            listenerStore.removeById(listener.id);
-          }
+          return { pending: result as PromiseLike<void>, listener, startTime, nextIndex: i + 1 };
         }
-      } catch {
-        // Error in sync handler — don't remove once-listener
+        recordRun(listener, trackStats ? Date.now() - startTime : 0);
+      } catch (error) {
+        settleFailure(event, payload, listener, error, errors);
       }
     }
-  }
+    return null;
+  };
+
+  /** Async continuation: await each pending handler, then resume the sync loop */
+  const finishAsync = async (
+    event: string,
+    payload: unknown,
+    listeners: readonly Listener[],
+    firstHandoff: Handoff,
+    errors: EmitError[] | undefined,
+  ): Promise<void> => {
+    let handoff: Handoff | null = firstHandoff;
+    while (handoff) {
+      try {
+        // eslint-disable-next-line no-await-in-loop -- sequential execution preserves listener ordering guarantees
+        await handoff.pending;
+        recordRun(handoff.listener, trackStats ? Date.now() - handoff.startTime : 0);
+      } catch (error) {
+        settleFailure(event, payload, handoff.listener, error, errors);
+      }
+      handoff = runFrom(event, payload, listeners, handoff.nextIndex, errors);
+    }
+  };
+
+  /** Sweep expired once-listeners once no emit is mid-iteration */
+  const sweepIfIdle = (): void => {
+    if (emitDepth > 0) return;
+    const removed = listenerStore.sweepExpired();
+    if (removed && hasPlugins) {
+      for (const [pattern, listenerId] of removed) {
+        pluginManager!.unsubscribe(pattern, listenerId);
+      }
+    }
+  };
 
   /**
-   * Slow path: emit with full plugin lifecycle.
+   * Run every matching listener with full emit semantics (ordering, once,
+   * error policy, stats). Returns null when all handlers were synchronous —
+   * the caller can then skip promise allocation entirely.
    */
-  async function emitWithPlugins<K extends keyof TEventMap>(
+  const runListeners = (
+    event: string,
+    payload: unknown,
+    listeners: readonly Listener[],
+    errors: EmitError[] | undefined,
+  ): Promise<void> | null => {
+    emitDepth++;
+    const handoff = runFrom(event, payload, listeners, 0, errors);
+    if (!handoff) {
+      emitDepth--;
+      sweepIfIdle();
+      return null;
+    }
+    return finishAsync(event, payload, listeners, handoff, errors).then(() => {
+      emitDepth--;
+      sweepIfIdle();
+    });
+  };
+
+  /** Slow path: emit wrapped in the plugin lifecycle */
+  const emitWithPlugins = async <K extends keyof TEventMap>(
     event: K,
     payload: TEventMap[K],
-  ): Promise<void> {
+  ): Promise<void> => {
     const eventStr = String(event);
-    await pluginManager!.callHook("onBeforeEmit", event, payload);
+    await pluginManager!.beforeEmit(event, payload);
 
     const startTime = trackStats ? Date.now() : 0;
-    const matchingListeners = listenerStore.getMatching(eventStr);
+    const matchingListeners = getMatching(eventStr);
+    const errors: EmitError[] = [];
 
-    const listenersToRemove: symbol[] = [];
-    const errors: Array<{ error: unknown; listenerId: symbol }> = [];
-
-    for (const listener of matchingListeners) {
-      const handlerStart = trackStats ? Date.now() : 0;
-      try {
-        const result = listener.handler(payload);
-        if (result && typeof (result as PromiseLike<void>).then === "function") {
-          try {
-            // eslint-disable-next-line no-await-in-loop -- sequential execution preserves listener ordering guarantees and per-handler timing accuracy
-            await result;
-            if (trackStats) {
-              listener.totalDuration += Date.now() - handlerStart;
-            }
-            listener.executionCount++;
-            if (listener.once) {
-              listenersToRemove.push(listener.id);
-            }
-          } catch (error) {
-            if (trackStats) {
-              listener.totalDuration += Date.now() - handlerStart;
-            }
-            errors.push({ error, listenerId: listener.id });
-          }
-        } else {
-          if (trackStats) {
-            listener.totalDuration += Date.now() - handlerStart;
-          }
-          listener.executionCount++;
-          if (listener.once) {
-            listenersToRemove.push(listener.id);
-          }
-        }
-      } catch (error) {
-        if (trackStats) {
-          listener.totalDuration += Date.now() - handlerStart;
-        }
-        errors.push({ error, listenerId: listener.id });
-      }
-    }
+    const pending = runListeners(eventStr, payload, matchingListeners, errors);
+    if (pending) await pending;
 
     const duration = trackStats ? Date.now() - startTime : 0;
-    await pluginManager!.callHook(
-      "onAfterEmit",
-      event,
-      payload,
-      duration,
-      matchingListeners.length,
-    );
+    await pluginManager!.afterEmit(event, payload, duration, matchingListeners.length);
 
     for (const { error, listenerId } of errors) {
       // eslint-disable-next-line no-await-in-loop -- errors are reported to plugins sequentially so handlers can take corrective action in order
-      await pluginManager!.callHook("onError", event, payload, error, listenerId);
+      await pluginManager!.error(event, payload, error, listenerId);
     }
-
-    for (const listenerId of listenersToRemove) {
-      listenerStore.removeById(listenerId);
-    }
-  }
+  };
 
   /**
    * Sync-first emit. Returns a cached RESOLVED promise when all handlers are sync
@@ -206,41 +243,16 @@ export function createEventBus<TEventMap extends EventMap = EventMap>(
       return emitWithPlugins(event, payload);
     }
 
-    // Fast path: no plugins — inline execution
+    // Fast path: no plugins — same loop, no error collection
     const eventStr = String(event);
-    const matchingListeners = listenerStore.getMatching(eventStr);
-
-    for (let i = 0; i < matchingListeners.length; i++) {
-      const listener = matchingListeners[i]!;
-      try {
-        const result = listener.handler(payload);
-        // Thenable detection — hand off to async continuation
-        if (result && typeof (result as PromiseLike<void>).then === "function") {
-          return emitAsyncFrom(
-            event,
-            payload,
-            matchingListeners,
-            i + 1,
-            result as PromiseLike<void>,
-            listener,
-          );
-        }
-        listener.executionCount++;
-        if (listener.once) {
-          listenerStore.removeById(listener.id);
-        }
-      } catch {
-        // Error in sync handler — don't remove once-listener, continue to next
-      }
-    }
-
-    return RESOLVED;
+    const matchingListeners = getMatching(eventStr);
+    return runListeners(eventStr, payload, matchingListeners, undefined) ?? RESOLVED;
   };
 
   const off = (listenerId: symbol): void => {
     const pattern = listenerStore.removeById(listenerId);
     if (pattern && hasPlugins) {
-      pluginManager!.callHook("onUnsubscribe", pattern, listenerId);
+      pluginManager!.unsubscribe(pattern, listenerId);
     }
   };
 
@@ -248,7 +260,7 @@ export function createEventBus<TEventMap extends EventMap = EventMap>(
     const removed = listenerStore.removeAll(event ? String(event) : undefined);
     if (hasPlugins) {
       for (const [pattern, listenerId] of removed) {
-        pluginManager!.callHook("onUnsubscribe", pattern, listenerId);
+        pluginManager!.unsubscribe(pattern, listenerId);
       }
     }
   };

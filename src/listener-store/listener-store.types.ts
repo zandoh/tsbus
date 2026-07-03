@@ -13,10 +13,10 @@ export interface ListenerInfo {
   pattern: string;
   /** Timestamp when listener was added */
   addedAt: number;
-  /** Number of times this listener has been executed */
+  /** Number of times this listener has run without throwing */
   executionCount: number;
   /**
-   * Average execution duration in milliseconds.
+   * Average duration of successful runs in milliseconds.
    * Returns 0 when `trackStats` is disabled in `EventBusConfig`.
    */
   avgDuration: number;

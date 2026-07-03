@@ -6,42 +6,63 @@ interface TestEvents extends Record<string, unknown> {
   "test:event": { message: string };
 }
 
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 describe("PluginManager", () => {
-  describe("callHook", () => {
-    it("should call all plugin hooks", async () => {
-      const onInitSpy1 = vi.fn();
-      const onInitSpy2 = vi.fn();
+  describe("hook dispatch", () => {
+    it("should call the hook on all plugins", async () => {
+      const onBeforeEmitSpy1 = vi.fn();
+      const onBeforeEmitSpy2 = vi.fn();
 
-      const plugin1: Plugin<TestEvents> = {
-        name: "plugin1",
-        onInit: onInitSpy1,
-      };
-
-      const plugin2: Plugin<TestEvents> = {
-        name: "plugin2",
-        onInit: onInitSpy2,
-      };
+      const plugin1: Plugin<TestEvents> = { name: "plugin1", onBeforeEmit: onBeforeEmitSpy1 };
+      const plugin2: Plugin<TestEvents> = { name: "plugin2", onBeforeEmit: onBeforeEmitSpy2 };
 
       const manager = createPluginManager([plugin1, plugin2]);
-      await manager.callHook("onInit");
+      await manager.beforeEmit("test:event", { message: "hello" });
 
-      expect(onInitSpy1).toHaveBeenCalledTimes(1);
-      expect(onInitSpy2).toHaveBeenCalledTimes(1);
+      expect(onBeforeEmitSpy1).toHaveBeenCalledTimes(1);
+      expect(onBeforeEmitSpy2).toHaveBeenCalledTimes(1);
     });
 
-    it("should pass arguments to hooks", async () => {
-      const onSubscribeSpy = vi.fn();
+    it("should pass typed arguments through to hooks", async () => {
+      const onAfterEmitSpy = vi.fn();
+      const onErrorSpy = vi.fn();
 
       const plugin: Plugin<TestEvents> = {
         name: "plugin",
-        onSubscribe: onSubscribeSpy,
+        onAfterEmit: onAfterEmitSpy,
+        onError: onErrorSpy,
       };
 
       const manager = createPluginManager([plugin]);
       const listenerId = Symbol("test");
-      await manager.callHook("onSubscribe", "test:event", listenerId);
+      const error = new Error("boom");
 
+      await manager.afterEmit("test:event", { message: "hi" }, 12, 3);
+      await manager.error("test:event", { message: "hi" }, error, listenerId);
+
+      expect(onAfterEmitSpy).toHaveBeenCalledWith("test:event", { message: "hi" }, 12, 3);
+      expect(onErrorSpy).toHaveBeenCalledWith("test:event", { message: "hi" }, error, listenerId);
+    });
+
+    it("should fire subscribe and unsubscribe without requiring an await", async () => {
+      const onSubscribeSpy = vi.fn();
+      const onUnsubscribeSpy = vi.fn();
+
+      const plugin: Plugin<TestEvents> = {
+        name: "plugin",
+        onSubscribe: onSubscribeSpy,
+        onUnsubscribe: onUnsubscribeSpy,
+      };
+
+      const manager = createPluginManager([plugin]);
+      const listenerId = Symbol("test");
+      manager.subscribe("test:event", listenerId);
+      manager.unsubscribe("test:event", listenerId);
+
+      await tick();
       expect(onSubscribeSpy).toHaveBeenCalledWith("test:event", listenerId);
+      expect(onUnsubscribeSpy).toHaveBeenCalledWith("test:event", listenerId);
     });
 
     it("should handle async hooks", async () => {
@@ -49,50 +70,48 @@ describe("PluginManager", () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
 
-      const plugin: Plugin<TestEvents> = {
-        name: "plugin",
-        onInit: asyncHook,
-      };
+      const plugin: Plugin<TestEvents> = { name: "plugin", onBeforeEmit: asyncHook };
 
       const manager = createPluginManager([plugin]);
-      await manager.callHook("onInit");
+      await manager.beforeEmit("test:event", { message: "hi" });
 
       expect(asyncHook).toHaveBeenCalledTimes(1);
     });
 
-    it("should handle sync hooks", async () => {
-      const syncHook = vi.fn();
-
-      const plugin: Plugin<TestEvents> = {
-        name: "plugin",
-        onInit: syncHook,
-      };
-
-      const manager = createPluginManager([plugin]);
-      await manager.callHook("onInit");
-
-      expect(syncHook).toHaveBeenCalledTimes(1);
-    });
-
-    it("should catch and log errors in hooks", async () => {
+    it("should catch and log errors thrown by sync hooks", async () => {
       const errorHook = vi.fn(() => {
         throw new Error("Plugin error");
       });
       const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-      const plugin: Plugin<TestEvents> = {
-        name: "plugin",
-        onInit: errorHook,
-      };
+      const plugin: Plugin<TestEvents> = { name: "plugin", onBeforeEmit: errorHook };
 
       const manager = createPluginManager([plugin]);
-      await manager.callHook("onInit");
+      await manager.beforeEmit("test:event", { message: "hi" });
 
       expect(consoleErrorSpy).toHaveBeenCalled();
       consoleErrorSpy.mockRestore();
     });
 
-    it("should not call hooks that do not exist", async () => {
+    it("should catch and log rejections from async hooks without rejecting the dispatch", async () => {
+      const rejectingHook = vi.fn(async () => {
+        throw new Error("Async plugin error");
+      });
+      const survivorHook = vi.fn();
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const manager = createPluginManager<TestEvents>([
+        { name: "rejecting", onBeforeEmit: rejectingHook },
+        { name: "survivor", onBeforeEmit: survivorHook },
+      ]);
+
+      await expect(manager.beforeEmit("test:event", { message: "hi" })).resolves.toBeUndefined();
+      expect(survivorHook).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      consoleErrorSpy.mockRestore();
+    });
+
+    it("should skip plugins that do not implement the hook", async () => {
       const onInitSpy = vi.fn();
 
       const plugin: Plugin<TestEvents> = {
@@ -102,44 +121,36 @@ describe("PluginManager", () => {
       };
 
       const manager = createPluginManager([plugin]);
-      await manager.callHook("onSubscribe", "test:event", Symbol("test"));
+      manager.subscribe("test:event", Symbol("test"));
 
+      await tick();
       expect(onInitSpy).not.toHaveBeenCalled();
     });
 
     it("should handle plugins without any hooks", async () => {
-      const plugin: Plugin<TestEvents> = {
-        name: "plugin",
-      };
+      const plugin: Plugin<TestEvents> = { name: "plugin" };
 
       const manager = createPluginManager([plugin]);
-      await manager.callHook("onInit");
+      manager.init();
+      await manager.beforeEmit("test:event", { message: "hi" });
 
       // Should not throw
     });
 
-    it("should execute multiple plugin hooks in parallel", async () => {
-      const startTimes: number[] = [];
-      const endTimes: number[] = [];
-
+    it("should execute a hook across plugins in parallel", async () => {
       const slowHook1 = vi.fn(async () => {
-        startTimes.push(Date.now());
         await new Promise((resolve) => setTimeout(resolve, 50));
-        endTimes.push(Date.now());
       });
-
       const slowHook2 = vi.fn(async () => {
-        startTimes.push(Date.now());
         await new Promise((resolve) => setTimeout(resolve, 50));
-        endTimes.push(Date.now());
       });
 
-      const plugin1: Plugin<TestEvents> = { name: "plugin1", onInit: slowHook1 };
-      const plugin2: Plugin<TestEvents> = { name: "plugin2", onInit: slowHook2 };
+      const plugin1: Plugin<TestEvents> = { name: "plugin1", onBeforeEmit: slowHook1 };
+      const plugin2: Plugin<TestEvents> = { name: "plugin2", onBeforeEmit: slowHook2 };
 
       const manager = createPluginManager([plugin1, plugin2]);
       const start = Date.now();
-      await manager.callHook("onInit");
+      await manager.beforeEmit("test:event", { message: "hi" });
       const duration = Date.now() - start;
 
       // If executed in parallel, total duration should be ~50ms, not ~100ms

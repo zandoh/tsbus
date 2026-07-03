@@ -4,8 +4,9 @@ import type { EventMap } from "../eventbus/eventbus.types";
  * Plugin interface for extending EventBus functionality
  * Provides lifecycle hooks for observing and reacting to EventBus operations
  *
- * Note: Plugin functionality is currently not integrated into the EventBus
- * This interface is preserved for future use
+ * All hooks are optional and may be sync or async. Hooks for a given
+ * lifecycle moment run in parallel across plugins; a hook that throws or
+ * rejects is logged and isolated — it never interrupts the emit
  *
  * @template TEventMap - The event map defining available events
  * @example
@@ -27,7 +28,10 @@ export interface Plugin<TEventMap extends EventMap = EventMap> {
   /** Called when a listener is subscribed */
   onSubscribe?: <K extends keyof TEventMap>(event: K, listenerId: symbol) => void | Promise<void>;
 
-  /** Called when a listener is unsubscribed */
+  /**
+   * Called when a listener leaves the store — manual removal (unsubscribe,
+   * `off`, `offAll`) or expiry of a `once` listener after it has run
+   */
   onUnsubscribe?: <K extends keyof TEventMap>(event: K, listenerId: symbol) => void | Promise<void>;
 
   /**

@@ -30,6 +30,12 @@ export interface EventBusConfig<TEventMap extends EventMap = EventMap> {
    * `executionCount` is always tracked regardless of this setting.
    */
   trackStats?: boolean;
+  /**
+   * Called whenever a handler throws or rejects. Handler errors never
+   * propagate out of `emit()`; without this callback (and without a plugin
+   * `onError` hook) they are dropped silently.
+   */
+  onError?: (event: string, payload: unknown, error: unknown, listenerId: symbol) => void;
 }
 
 /**

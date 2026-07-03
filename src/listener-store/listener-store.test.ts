@@ -206,53 +206,94 @@ describe("ListenerStore", () => {
     });
   });
 
-  describe("updateStats", () => {
-    it("should update listener execution stats", () => {
+  describe("recordRun", () => {
+    it("should accumulate execution count and duration on the record", () => {
       const matcher = createPatternMatcher();
       const store = createListenerStore(matcher);
 
-      const id = store.add("test:event", () => {}, {});
+      store.add("test:event", () => {}, {});
+      const listener = store.getMatching("test:event")[0]!;
 
-      store.updateStats(id, 100);
-      store.updateStats(id, 200);
+      store.recordRun(listener, 100);
+      store.recordRun(listener, 200);
 
-      const listeners = store.getMatching("test:event");
-      expect(listeners[0]?.executionCount).toBe(2);
-      expect(listeners[0]?.totalDuration).toBe(300);
+      expect(listener.executionCount).toBe(2);
+      expect(listener.totalDuration).toBe(300);
+    });
+
+    it("should not remove a once-listener until swept", () => {
+      const matcher = createPatternMatcher();
+      const store = createListenerStore(matcher);
+
+      store.add("test:event", () => {}, { once: true });
+      const listener = store.getMatching("test:event")[0]!;
+
+      store.recordRun(listener, 0);
+
+      // Removal is deferred to sweepExpired so live arrays are never
+      // spliced while an emit is iterating them
+      expect(store.getMatching("test:event").length).toBe(1);
     });
   });
 
-  describe("markForRemoval and removeMarked", () => {
-    it("should mark and remove listeners", () => {
+  describe("sweepExpired", () => {
+    it("should return null when no once-listener has run", () => {
       const matcher = createPatternMatcher();
       const store = createListenerStore(matcher);
 
-      const id1 = store.add("test:event", () => {}, {});
-      const id2 = store.add("test:event", () => {}, {});
+      store.add("test:event", () => {}, {});
+      const listener = store.getMatching("test:event")[0]!;
+      store.recordRun(listener, 0);
 
-      store.markForRemoval(id1);
-      store.removeMarked();
-
-      const listeners = store.getMatching("test:event");
-      expect(listeners.length).toBe(1);
-      expect(listeners[0]?.id).toBe(id2);
+      expect(store.sweepExpired()).toBeNull();
+      expect(store.getMatching("test:event").length).toBe(1);
     });
 
-    it("should handle multiple marked listeners", () => {
+    it("should remove expired once-listeners and return their patterns and ids", () => {
       const matcher = createPatternMatcher();
       const store = createListenerStore(matcher);
 
-      const id1 = store.add("test:event", () => {}, {});
-      const id2 = store.add("test:event", () => {}, {});
-      const id3 = store.add("test:event", () => {}, {});
+      const onceId = store.add("test:event", () => {}, { once: true });
+      const keptId = store.add("test:event", () => {}, {});
+      const onceListener = store.getMatching("test:event").find((l) => l.id === onceId)!;
 
-      store.markForRemoval(id1);
-      store.markForRemoval(id3);
-      store.removeMarked();
+      store.recordRun(onceListener, 0);
+      const removed = store.sweepExpired();
 
-      const listeners = store.getMatching("test:event");
-      expect(listeners.length).toBe(1);
-      expect(listeners[0]?.id).toBe(id2);
+      expect(removed).toEqual([["test:event", onceId]]);
+      const remaining = store.getMatching("test:event");
+      expect(remaining.length).toBe(1);
+      expect(remaining[0]?.id).toBe(keptId);
+    });
+
+    it("should sweep expired listeners across exact and wildcard patterns", () => {
+      const matcher = createPatternMatcher();
+      const store = createListenerStore(matcher);
+
+      store.add("test:event", () => {}, { once: true });
+      store.add("test:*", () => {}, { once: true });
+      for (const listener of store.getMatching("test:event")) {
+        store.recordRun(listener, 0);
+      }
+
+      const removed = store.sweepExpired();
+
+      expect(removed?.length).toBe(2);
+      expect(store.getMatching("test:event").length).toBe(0);
+    });
+
+    it("should skip expired listeners already removed manually", () => {
+      const matcher = createPatternMatcher();
+      const store = createListenerStore(matcher);
+
+      const onceId = store.add("test:event", () => {}, { once: true });
+      const listener = store.getMatching("test:event")[0]!;
+
+      store.recordRun(listener, 0);
+      store.removeById(onceId);
+
+      // Already gone — the sweep must not report it a second time
+      expect(store.sweepExpired()).toEqual([]);
     });
   });
 });

@@ -119,6 +119,37 @@ describe("EventBus", () => {
 
       expect(order).toEqual([10, 5, 1]);
     });
+
+    it("should interleave exact and pattern listeners by priority during emit", async () => {
+      const bus = createEventBus<TestEvents>();
+      const order: string[] = [];
+
+      bus.on(
+        "user:login",
+        () => {
+          order.push("exact:5");
+        },
+        { priority: 5 },
+      );
+      bus.onPattern(
+        "user:*",
+        () => {
+          order.push("pattern:10");
+        },
+        { priority: 10 },
+      );
+      bus.onPattern(
+        "*",
+        () => {
+          order.push("global:1");
+        },
+        { priority: 1 },
+      );
+
+      await bus.emit("user:login", { id: "123" });
+
+      expect(order).toEqual(["pattern:10", "exact:5", "global:1"]);
+    });
   });
 
   describe("once listener", () => {
@@ -133,6 +164,68 @@ describe("EventBus", () => {
 
       await bus.emit("test:event", { message: "test1" });
       await bus.emit("test:event", { message: "test2" });
+
+      expect(count).toBe(1);
+    });
+
+    it("should run every listener when multiple once-listeners share an event", async () => {
+      // Regression: removal used to splice the live listener array
+      // mid-iteration, skipping the listener after each expired one
+      const bus = createEventBus<TestEvents>();
+      const ran: string[] = [];
+
+      bus.once("test:event", () => {
+        ran.push("first");
+      });
+      bus.once("test:event", () => {
+        ran.push("second");
+      });
+      bus.on("test:event", () => {
+        ran.push("third");
+      });
+
+      await bus.emit("test:event", { message: "test" });
+      expect(ran).toEqual(["first", "second", "third"]);
+
+      await bus.emit("test:event", { message: "test" });
+      expect(ran).toEqual(["first", "second", "third", "third"]);
+    });
+
+    it("should run listeners after an async once-listener", async () => {
+      // Regression: same splice-mid-iteration bug on the async continuation
+      const bus = createEventBus<TestEvents>();
+      const ran: string[] = [];
+
+      bus.on(
+        "test:event",
+        async () => {
+          ran.push("async once");
+        },
+        { once: true, priority: 1 },
+      );
+      bus.on("test:event", () => {
+        ran.push("after");
+      });
+
+      await bus.emit("test:event", { message: "test" });
+
+      expect(ran).toEqual(["async once", "after"]);
+    });
+
+    it("should fire a once pattern listener only once across matching events", async () => {
+      const bus = createEventBus<TestEvents>();
+      let count = 0;
+
+      bus.onPattern(
+        "user:*",
+        () => {
+          count++;
+        },
+        { once: true },
+      );
+
+      await bus.emit("user:login", { id: "123" });
+      await bus.emit("user:logout", { id: "123" });
 
       expect(count).toBe(1);
     });
@@ -331,6 +424,123 @@ describe("EventBus", () => {
       await bus.emit("test:event", { message: "test2" });
       expect(errorHandler).toHaveBeenCalledTimes(2);
     });
+
+    it("should resolve emit even when an async handler rejects with no plugins", async () => {
+      const bus = createEventBus<TestEvents>();
+
+      bus.on("test:event", async () => {
+        throw new Error("async failure");
+      });
+
+      await expect(bus.emit("test:event", { message: "test" })).resolves.toBeUndefined();
+    });
+
+    it("should report handler errors to the config onError callback", async () => {
+      const onError = vi.fn();
+      const bus = createEventBus<TestEvents>({ onError });
+
+      const syncError = new Error("sync failure");
+      const asyncError = new Error("async failure");
+      bus.on("test:event", () => {
+        throw syncError;
+      });
+      bus.on("test:event", async () => {
+        throw asyncError;
+      });
+
+      await bus.emit("test:event", { message: "test" });
+
+      expect(onError).toHaveBeenCalledTimes(2);
+      expect(onError).toHaveBeenCalledWith(
+        "test:event",
+        { message: "test" },
+        syncError,
+        expect.any(Symbol),
+      );
+      expect(onError).toHaveBeenCalledWith(
+        "test:event",
+        { message: "test" },
+        asyncError,
+        expect.any(Symbol),
+      );
+    });
+
+    it("should call both the config onError callback and the plugin onError hook", async () => {
+      const configOnError = vi.fn();
+      const pluginOnError = vi.fn();
+      const plugin: Plugin<TestEvents> = { name: "test", onError: pluginOnError };
+
+      const bus = createEventBus<TestEvents>({ onError: configOnError, plugins: [plugin] });
+      bus.on("test:event", () => {
+        throw new Error("failure");
+      });
+
+      await bus.emit("test:event", { message: "test" });
+
+      expect(configOnError).toHaveBeenCalledTimes(1);
+      expect(pluginOnError).toHaveBeenCalledTimes(1);
+    });
+
+    it("should keep emitting when the onError callback itself throws", async () => {
+      const onError = vi.fn(() => {
+        throw new Error("reporter failure");
+      });
+      const bus = createEventBus<TestEvents>({ onError });
+      const successHandler = vi.fn();
+
+      bus.on("test:event", () => {
+        throw new Error("handler failure");
+      });
+      bus.on("test:event", successHandler);
+
+      await expect(bus.emit("test:event", { message: "test" })).resolves.toBeUndefined();
+      expect(successHandler).toHaveBeenCalled();
+    });
+  });
+
+  describe("trackStats", () => {
+    it("should track avgDuration without plugins", async () => {
+      const bus = createEventBus<TestEvents>({ trackStats: true });
+
+      bus.on("test:event", async () => {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      });
+
+      await bus.emit("test:event", { message: "test" });
+
+      const info = bus.getListeners("test:event").get("test:event")?.[0];
+      expect(info?.executionCount).toBe(1);
+      expect(info?.avgDuration).toBeGreaterThan(0);
+    });
+
+    it("should always track executionCount but report avgDuration 0 when disabled", async () => {
+      const bus = createEventBus<TestEvents>();
+
+      bus.on("test:event", () => {});
+
+      await bus.emit("test:event", { message: "test" });
+      await bus.emit("test:event", { message: "test" });
+
+      const info = bus.getListeners("test:event").get("test:event")?.[0];
+      expect(info?.executionCount).toBe(2);
+      expect(info?.avgDuration).toBe(0);
+    });
+
+    it("should not count failed runs in execution stats", async () => {
+      const bus = createEventBus<TestEvents>({ trackStats: true });
+      let shouldFail = true;
+
+      bus.on("test:event", () => {
+        if (shouldFail) throw new Error("failure");
+      });
+
+      await bus.emit("test:event", { message: "test" });
+      shouldFail = false;
+      await bus.emit("test:event", { message: "test" });
+
+      const info = bus.getListeners("test:event").get("test:event")?.[0];
+      expect(info?.executionCount).toBe(1);
+    });
   });
 
   describe("plugins", () => {
@@ -401,6 +611,33 @@ describe("EventBus", () => {
       expect(onUnsubscribe).toHaveBeenCalledTimes(2);
     });
 
+    it("should call onUnsubscribe when a once-listener expires", async () => {
+      const onUnsubscribe = vi.fn();
+      const plugin: Plugin<TestEvents> = { name: "test", onUnsubscribe };
+
+      const bus = createEventBus<TestEvents>({ plugins: [plugin] });
+      bus.once("test:event", () => {});
+
+      await bus.emit("test:event", { message: "test" });
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(onUnsubscribe).toHaveBeenCalledOnce();
+      expect(onUnsubscribe).toHaveBeenCalledWith("test:event", expect.any(Symbol));
+    });
+
+    it("should call onUnsubscribe only once when unsubscribe is called twice", async () => {
+      const onUnsubscribe = vi.fn();
+      const plugin: Plugin<TestEvents> = { name: "test", onUnsubscribe };
+
+      const bus = createEventBus<TestEvents>({ plugins: [plugin] });
+      const unsub = bus.on("test:event", () => {});
+      unsub();
+      unsub();
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(onUnsubscribe).toHaveBeenCalledOnce();
+    });
+
     it("should call onBeforeEmit and onAfterEmit around emission", async () => {
       const order: string[] = [];
       const plugin: Plugin<TestEvents> = {
@@ -459,6 +696,28 @@ describe("EventBus", () => {
         thrownError,
         expect.any(Symbol),
       );
+    });
+
+    it("should call onError after onAfterEmit", async () => {
+      const order: string[] = [];
+      const plugin: Plugin<TestEvents> = {
+        name: "test",
+        onAfterEmit: () => {
+          order.push("after");
+        },
+        onError: () => {
+          order.push("error");
+        },
+      };
+
+      const bus = createEventBus<TestEvents>({ plugins: [plugin] });
+      bus.on("test:event", () => {
+        throw new Error("failure");
+      });
+
+      await bus.emit("test:event", { message: "test" });
+
+      expect(order).toEqual(["after", "error"]);
     });
 
     it("should call onError when an async handler rejects", async () => {

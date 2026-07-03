@@ -73,9 +73,19 @@ unsubscribe();
 
 Creates a new EventBus instance.
 
+**Config:**
+
+- `plugins` - Plugins with lifecycle hooks (see [Plugins](#plugins))
+- `trackStats` - Enable per-handler duration tracking; `avgDuration` in `getListeners()` stays 0 without it (default: false)
+- `onError` - Called when a handler throws or rejects. Handler errors never propagate out of `emit()`; without this callback (and without a plugin `onError` hook) they are dropped silently
+
 ```typescript
 const bus = createEventBus<AppEvents>({
   plugins: [loggingPlugin],
+  trackStats: true,
+  onError: (event, payload, error, listenerId) => {
+    console.error(`Handler for ${event} failed:`, error);
+  },
 });
 ```
 
@@ -154,7 +164,7 @@ Get active listeners for an event or all events.
 const listeners = bus.getListeners("user:login");
 ```
 
-## Coming Soon: Plugins
+## Plugins
 
 Extend EventBus functionality with lifecycle hooks:
 
@@ -178,12 +188,12 @@ const bus = createEventBus<AppEvents>({ plugins: [loggingPlugin] });
 
 - `onInit()` - EventBus initialization
 - `onSubscribe(event, listenerId)` - Listener subscription
-- `onUnsubscribe(event, listenerId)` - Listener removal
+- `onUnsubscribe(event, listenerId)` - Listener removal (manual, or a `once` listener expiring after it runs)
 - `onBeforeEmit(event, payload)` - Before event emission
 - `onAfterEmit(event, payload, duration, handlerCount)` - After event emission
 - `onError(event, payload, error, handler?)` - Handler error
 
-All hooks support both synchronous and async return types.
+All hooks support both synchronous and async return types. For a given lifecycle moment, hooks run in parallel across plugins; a hook that throws or rejects is logged and isolated — it never interrupts the emit or other plugins.
 
 ## TypeScript Support
 
