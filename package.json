@@ -78,5 +78,10 @@
   },
   "simple-git-hooks": {
     "pre-commit": "bun run check"
+  },
+  "knip": {
+    "ignore": [
+      "site/**"
+    ]
   }
 }

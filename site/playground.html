@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>tsbus playground — take it for a ride</title>
+    <meta
+      name="description"
+      content="Run tsbus live in your browser: wildcard routes, priorities, plugins, and error handling — no install required."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚌</text></svg>"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="signage">
+      <div class="signage-inner">
+        <a class="wordmark" href="./"><span class="bus" aria-hidden="true">🚌</span>tsbus</a>
+        <nav aria-label="Site">
+          <a href="./#routes">Docs</a>
+          <a href="./#plugin">Plugins</a>
+          <a href="./playground.html" aria-current="page">Playground</a>
+          <a href="https://github.com/zandoh/tsbus">GitHub</a>
+          <a href="https://www.npmjs.com/package/@zandoh/tsbus">npm</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="playground">
+      <div class="playground-title">
+        <h1>The depot</h1>
+        <p>
+          Edit the code, hit Depart — it runs against the real tsbus bundle, right here in your
+          browser.
+        </p>
+      </div>
+
+      <div class="controls">
+        <label for="preset">Route</label>
+        <select id="preset" aria-label="Choose an example">
+          <option value="quickstart">1 — Quick start</option>
+          <option value="wildcards">2 — Wildcard routes</option>
+          <option value="priority">3 — Priority boarding</option>
+          <option value="plugin">4 — Plugin: departure board</option>
+          <option value="errors">5 — Error handling</option>
+        </select>
+        <span class="spacer"></span>
+        <button class="btn btn-amber" id="run" type="button">Depart 🚌</button>
+        <button class="btn" id="reset" type="button">Back to depot</button>
+      </div>
+
+      <div class="pg-grid">
+        <div>
+          <p class="pg-pane-label">Editor</p>
+          <textarea
+            class="editor"
+            id="editor"
+            spellcheck="false"
+            aria-label="Playground code editor"
+          ></textarea>
+        </div>
+        <div>
+          <p class="pg-pane-label">Departure board (console)</p>
+          <div class="console" id="console" role="log" aria-live="polite">
+            <div class="log-sys">— board idle. Press Depart to run. —</div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="footer-inner">
+        <span
+          >🚌 tsbus &mdash; MIT license &mdash; built by
+          <a href="https://github.com/zandoh">zandoh</a></span
+        >
+        <span
+          ><a href="./#routes">Docs</a> &middot;
+          <a href="https://github.com/zandoh/tsbus">GitHub</a> &middot;
+          <a href="https://www.npmjs.com/package/@zandoh/tsbus">npm</a></span
+        >
+      </div>
+    </footer>
+
+    <script type="module" src="./playground.js"></script>
+  </body>
+</html>

@@ -17,6 +17,12 @@
       "rules": {
         "no-console": "off"
       }
+    },
+    {
+      "files": ["site/**"],
+      "rules": {
+        "no-console": "off"
+      }
     }
   ],
   "ignorePatterns": ["dist", "playground", "node_modules"]

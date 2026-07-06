@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>tsbus — the type-safe event bus that runs on time</title>
+    <meta
+      name="description"
+      content="tsbus is a 2 kB, zero-dependency, type-safe event bus for TypeScript — wildcard routes, priority boarding, and a plugin fleet."
+    />
+    <meta property="og:title" content="tsbus 🚌" />
+    <meta
+      property="og:description"
+      content="A 2 kB type-safe event bus for TypeScript. Wildcard patterns, priorities, plugins, zero dependencies."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚌</text></svg>"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="signage">
+      <div class="signage-inner">
+        <a class="wordmark" href="./"><span class="bus" aria-hidden="true">🚌</span>tsbus</a>
+        <nav aria-label="Site">
+          <a href="#routes">Docs</a>
+          <a href="#plugin">Plugins</a>
+          <a href="./playground.html">Playground</a>
+          <a href="https://github.com/zandoh/tsbus">GitHub</a>
+          <a href="https://www.npmjs.com/package/@zandoh/tsbus">npm</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div>
+          <h1>Events run <span class="amber">on time</span></h1>
+          <p class="lede">
+            tsbus is a 2&nbsp;kB, zero-dependency, type-safe event bus for TypeScript. Wildcard
+            routes, priority boarding, an onboard plugin fleet — and errors never derail the trip.
+          </p>
+          <div class="hero-ctas">
+            <a class="btn btn-amber" href="./playground.html">Ride the playground</a>
+            <a class="btn" href="#routes">Read the docs</a>
+          </div>
+        </div>
+        <div>
+          <div class="board-frame">
+            <div class="board-head">
+              <span class="board-title">tsbus transit &mdash; departures</span>
+              <span class="board-live">LIVE</span>
+            </div>
+            <div class="board-scroll">
+              <table class="board-table" aria-label="Live event departures">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Route</th>
+                    <th>Event</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="board-body">
+                  <tr>
+                    <td>--:--:--</td>
+                    <td>&nbsp;</td>
+                    <td>warming up the engine&hellip;</td>
+                    <td>&nbsp;</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="board-note">
+              This board is not a mockup — it runs on tsbus, live on this page.
+              <a href="https://github.com/zandoh/tsbus/blob/main/site/board.js">View the source</a>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <div class="ticket-strip">
+        <div class="ticket">
+          <span class="ticket-label" aria-hidden="true">🎫 Fare</span>
+          <code id="install-cmd">npm install @zandoh/tsbus</code>
+          <button id="copy-install" type="button">Copy</button>
+        </div>
+      </div>
+
+      <section class="section" id="map">
+        <p class="section-eyebrow">Service overview</p>
+        <h2>Every stop on the line</h2>
+        <ul class="route-map">
+          <li class="stop">
+            <strong>Type-safe</strong><span>events and payloads checked end-to-end</span>
+          </li>
+          <li class="stop">
+            <strong>Wildcards</strong
+            ><span>ride <code>user:*</code> or flag down <code>*</code></span>
+          </li>
+          <li class="stop"><strong>Priorities</strong><span>express handlers board first</span></li>
+          <li class="stop">
+            <strong>Plugins</strong><span>lifecycle hooks, isolated and parallel</span>
+          </li>
+          <li class="stop">
+            <strong>Error-proof</strong><span>a crashing handler never stops the bus</span>
+          </li>
+          <li class="stop">
+            <strong>2 kB</strong><span>gzipped, zero dependencies, ESM + CJS</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="section" id="routes">
+        <p class="section-eyebrow">Documentation</p>
+        <h2>Route guide</h2>
+
+        <article class="route">
+          <div class="route-header">
+            <span class="bullet bullet-a" aria-hidden="true">A</span>
+            <div>
+              <h3>Boarding</h3>
+              <span class="route-sub">on &middot; once &middot; onPattern</span>
+            </div>
+          </div>
+          <p>
+            Define an event map — event name to payload type — and every subscription and emit is
+            checked by the compiler. Subscriptions return an unsubscribe function.
+          </p>
+          <pre><code><span class="tok-kw">import</span> { createEventBus } <span class="tok-kw">from</span> <span class="tok-str">"@zandoh/tsbus"</span>;
+
+<span class="tok-kw">interface</span> AppEvents {
+  <span class="tok-str">"user:login"</span>: { id: <span class="tok-kw">string</span>; email: <span class="tok-kw">string</span> };
+  <span class="tok-str">"user:logout"</span>: { id: <span class="tok-kw">string</span> };
+}
+
+<span class="tok-kw">const</span> bus = <span class="tok-fn">createEventBus</span>&lt;AppEvents&gt;();
+
+<span class="tok-cm">// Exact route</span>
+<span class="tok-kw">const</span> unsubscribe = bus.<span class="tok-fn">on</span>(<span class="tok-str">"user:login"</span>, (payload) =&gt; {
+  console.<span class="tok-fn">log</span>(payload.email); <span class="tok-cm">// typed!</span>
+});
+
+<span class="tok-cm">// Wildcard route — matches user:login, user:logout, user:profile:update…</span>
+bus.<span class="tok-fn">onPattern</span>(<span class="tok-str">"user:*"</span>, (payload) =&gt; { <span class="tok-cm">/* payload is unknown */</span> });
+
+<span class="tok-cm">// Single ride</span>
+bus.<span class="tok-fn">once</span>(<span class="tok-str">"user:login"</span>, greetNewSession);</code></pre>
+          <p>
+            Wildcards: <code>*</code> matches any sequence of characters, including separators —
+            <code>user:*</code> matches <code>user:profile:update</code> too, and a bare
+            <code>*</code> matches every event on the bus.
+          </p>
+        </article>
+
+        <article class="route">
+          <div class="route-header">
+            <span class="bullet bullet-b" aria-hidden="true">B</span>
+            <div>
+              <h3>Departures</h3>
+              <span class="route-sub">emit &middot; priority</span>
+            </div>
+          </div>
+          <p>
+            <code>emit()</code> runs matching handlers
+            <strong>sequentially in priority order</strong> — higher priority boards first, FIFO
+            within the same priority — and resolves once every handler has finished. Async handlers
+            are awaited before the next one runs.
+          </p>
+          <pre><code><span class="tok-cm">// Express service: priority 10 runs before the default 0</span>
+bus.<span class="tok-fn">on</span>(<span class="tok-str">"user:login"</span>, auditFirst, { priority: <span class="tok-kw">10</span> });
+bus.<span class="tok-fn">on</span>(<span class="tok-str">"user:login"</span>, thenNotify);
+
+<span class="tok-kw">await</span> bus.<span class="tok-fn">emit</span>(<span class="tok-str">"user:login"</span>, { id: <span class="tok-str">"42"</span>, email: <span class="tok-str">"rosa@transit.dev"</span> });</code></pre>
+        </article>
+
+        <article class="route">
+          <div class="route-header">
+            <span class="bullet bullet-c" aria-hidden="true">C</span>
+            <div>
+              <h3>Onboard services</h3>
+              <span class="route-sub">plugins &middot; onError</span>
+            </div>
+          </div>
+          <p>
+            Plugins observe the bus lifecycle with six optional hooks. For a given moment, hooks run
+            in parallel across plugins, and a hook that throws is isolated — it never interrupts the
+            emit or the other plugins. Handler errors are captured too: route them to the
+            <code>onError</code> config callback, or they are dropped silently.
+          </p>
+          <div class="table-scroll">
+            <table class="api-table">
+              <thead>
+                <tr>
+                  <th>Hook</th>
+                  <th>Fires when</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>onInit()</td>
+                  <td>the bus is created</td>
+                </tr>
+                <tr>
+                  <td>onSubscribe(event, id)</td>
+                  <td>a listener boards</td>
+                </tr>
+                <tr>
+                  <td>onUnsubscribe(event, id)</td>
+                  <td>a listener leaves — manually, or a <code>once</code> ride ends</td>
+                </tr>
+                <tr>
+                  <td>onBeforeEmit(event, payload)</td>
+                  <td>before matching handlers run</td>
+                </tr>
+                <tr>
+                  <td>onAfterEmit(event, payload, ms, n)</td>
+                  <td>after all handlers complete</td>
+                </tr>
+                <tr>
+                  <td>onError(event, payload, err, id?)</td>
+                  <td>a handler throws or rejects</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="route">
+          <div class="route-header">
+            <span class="bullet bullet-d" aria-hidden="true">D</span>
+            <div>
+              <h3>Depot</h3>
+              <span class="route-sub"
+                >off &middot; offAll &middot; getListeners &middot; trackStats</span
+              >
+            </div>
+          </div>
+          <p>
+            Inspect and manage the fleet. <code>getListeners()</code> returns a map of patterns to
+            listener metadata — id, priority, pattern, <code>executionCount</code>, and (with
+            <code>trackStats: true</code>) <code>avgDuration</code> of successful runs.
+          </p>
+          <pre><code><span class="tok-kw">const</span> bus = <span class="tok-fn">createEventBus</span>&lt;AppEvents&gt;({ trackStats: <span class="tok-kw">true</span> });
+
+bus.<span class="tok-fn">offAll</span>(<span class="tok-str">"user:login"</span>); <span class="tok-cm">// clear one route</span>
+bus.<span class="tok-fn">offAll</span>();             <span class="tok-cm">// clear the whole depot</span>
+
+<span class="tok-kw">for</span> (<span class="tok-kw">const</span> [pattern, listeners] <span class="tok-kw">of</span> bus.<span class="tok-fn">getListeners</span>()) {
+  console.<span class="tok-fn">log</span>(pattern, listeners.length);
+}</code></pre>
+        </article>
+      </section>
+
+      <section class="section" id="plugin">
+        <p class="section-eyebrow">Example plugin</p>
+        <h2>The departure board</h2>
+        <p style="max-width: 70ch">
+          The same plugin that could power the board above: it announces boarding before each emit,
+          reports the ride afterwards, and flags service disruptions — without ever touching your
+          handlers.
+        </p>
+        <pre><code><span class="tok-kw">import type</span> { Plugin } <span class="tok-kw">from</span> <span class="tok-str">"@zandoh/tsbus"</span>;
+
+<span class="tok-kw">export const</span> departureBoard: Plugin = {
+  name: <span class="tok-str">"departure-board"</span>,
+
+  <span class="tok-fn">onBeforeEmit</span>: (event) =&gt;
+    console.<span class="tok-fn">log</span>(<span class="tok-str">`🚌 ${String(event)} — now boarding`</span>),
+
+  <span class="tok-fn">onAfterEmit</span>: (event, _payload, duration, handlerCount) =&gt;
+    console.<span class="tok-fn">log</span>(
+      <span class="tok-str">`🏁 ${String(event)} — departed with ${handlerCount} passenger(s) in ${duration.toFixed(1)}ms`</span>,
+    ),
+
+  <span class="tok-fn">onError</span>: (event, _payload, error) =&gt;
+    console.<span class="tok-fn">error</span>(<span class="tok-str">`⚠️ ${String(event)} — service disruption:`</span>, error),
+};
+
+<span class="tok-cm">// trackStats gives onAfterEmit a real duration reading</span>
+<span class="tok-kw">const</span> bus = <span class="tok-fn">createEventBus</span>&lt;AppEvents&gt;({ plugins: [departureBoard], trackStats: <span class="tok-kw">true</span> });</code></pre>
+        <div class="hero-ctas" style="margin-top: 22px">
+          <a class="btn btn-amber" href="./playground.html#plugin">Run it in the playground</a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="footer-inner">
+        <span
+          >🚌 tsbus &mdash; MIT license &mdash; built by
+          <a href="https://github.com/zandoh">zandoh</a></span
+        >
+        <span
+          ><a href="https://github.com/zandoh/tsbus/blob/main/CHANGELOG.md">Changelog</a> &middot;
+          <a href="https://github.com/zandoh/tsbus">GitHub</a> &middot;
+          <a href="https://www.npmjs.com/package/@zandoh/tsbus">npm</a></span
+        >
+      </div>
+    </footer>
+
+    <script type="module" src="./board.js"></script>
+    <script>
+      const copyBtn = document.getElementById("copy-install");
+      copyBtn.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(document.getElementById("install-cmd").textContent);
+        copyBtn.textContent = "Copied";
+        setTimeout(() => (copyBtn.textContent = "Copy"), 1600);
+      });
+    </script>
+  </body>
+</html>
