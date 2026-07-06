@@ -1,0 +1,6 @@
+# tonk notification personality — https://github.com/zandoh/tonk
+username: tsbus transit alerts
+notify:
+  failure: true
+  recovery: true # new with tonk: one "back to green" per incident
+  pull-requests: false

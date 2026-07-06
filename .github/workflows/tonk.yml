@@ -1,0 +1,94 @@
+# Repo activity to Discord via the shared tonk layer. The webhook URL lives
+# ONLY in the DISCORD_WEBHOOK Actions secret — never in this file or logs.
+# Untrusted text (issue/PR titles) flows through action inputs into env vars
+# and is JSON-encoded with jq inside the action, so it cannot inject into the
+# shell or the payload. No code is checked out and no permissions are granted
+# beyond the run-history read the recovery check needs.
+#
+# Every job carries the repository guard: pull_request_target runs DO expose
+# secrets to fork-originated events, so skipping on forks is a real boundary
+# here, not just noise reduction.
+#
+# Personality and event toggles: .github/discord.yml
+name: tonk
+
+on:
+  workflow_run:
+    workflows: ["CI", "Release", "Deploy site", "Extension release"]
+    types: [completed]
+  issues:
+    types: [opened, reopened, closed]
+  pull_request_target:
+    types: [opened, closed]
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  # Failures and back-to-green recoveries for the watched workflows.
+  ci:
+    if: github.event_name == 'workflow_run' && github.repository == 'zandoh/tsbus'
+    permissions:
+      actions: read # recovery detection reads previous run conclusions
+    uses: zandoh/tonk/.github/workflows/notify.yml@v1
+    secrets:
+      webhook: ${{ secrets.DISCORD_WEBHOOK }}
+
+  # Successes are noisy, so the reusable workflow skips them — except
+  # Extension release, which is worth celebrating.
+  extension-release:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.repository == 'zandoh/tsbus' &&
+      github.event.workflow_run.name == 'Extension release' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: zandoh/tonk/actions/discord-notify@v1
+        with:
+          webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          status: success
+          title: Extension release succeeded on ${{ github.event.workflow_run.head_branch }}
+          description: ${{ github.event.workflow_run.display_title }}
+          url: ${{ github.event.workflow_run.html_url }}
+          username: tsbus transit alerts
+
+  issues:
+    if: github.event_name == 'issues' && github.repository == 'zandoh/tsbus'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: zandoh/tonk/actions/discord-notify@v1
+        with:
+          webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          title: 🎫 Issue #${{ github.event.issue.number }} ${{ github.event.action }}
+          description: ${{ github.event.issue.title }} (by ${{ github.event.issue.user.login }})
+          url: ${{ github.event.issue.html_url }}
+          color: "16756480"
+          username: tsbus transit alerts
+
+  pull-request:
+    if: github.event_name == 'pull_request_target' && github.repository == 'zandoh/tsbus'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: zandoh/tonk/actions/discord-notify@v1
+        with:
+          webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          title: 🔀 PR #${{ github.event.pull_request.number }} ${{ github.event.pull_request.merged && 'merged' || github.event.action }}
+          description: ${{ github.event.pull_request.title }} (by ${{ github.event.pull_request.user.login }})
+          url: ${{ github.event.pull_request.html_url }}
+          color: "3447003"
+          username: tsbus transit alerts
+
+  release:
+    if: github.event_name == 'release' && github.repository == 'zandoh/tsbus'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: zandoh/tonk/actions/discord-notify@v1
+        with:
+          webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          title: "🚌 Release published: ${{ github.event.release.tag_name }}"
+          description: Now departing.
+          url: ${{ github.event.release.html_url }}
+          color: "5763719"
+          username: tsbus transit alerts
