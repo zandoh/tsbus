@@ -19,31 +19,25 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          version: 9
-          run_install: false
+          bun-version: latest
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: lts/*
-          cache: pnpm
-
-      - run: pnpm install
-      - run: pnpm run build
+      - run: bun install --frozen-lockfile
+      - run: bun run build
 
       # ZC TODO: Enable this step after proper library setup
       #
       # - name: Get release version
       #   run: |
-      #     pnpm changeset status --output=release.json
+      #     bun run changeset status --output=release.json
       #     echo "NEW_VERSION=$(jq -r '.releases[0].newVersion' release.json)" >> "$GITHUB_ENV"
       #     rm release.json
 
       # - name: Create Release PR
       #   uses: changesets/action@v1
       #   with:
-      #     publish: pnpm changeset publish
+      #     publish: bun run changeset publish
       #     title: Release v${{ env.NEW_VERSION }}
       #     commit: 'chore(release): v${{ env.NEW_VERSION }}'
       #   env:
