@@ -23,6 +23,14 @@
       "rules": {
         "no-console": "off"
       }
+    },
+    {
+      "files": ["extension/**"],
+      "rules": {
+        "no-console": "off",
+        "unicorn/require-post-message-target-origin": "off",
+        "no-underscore-dangle": "off"
+      }
     }
   ],
   "ignorePatterns": ["dist", "playground", "node_modules"]

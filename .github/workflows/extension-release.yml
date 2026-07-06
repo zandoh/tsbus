@@ -1,0 +1,72 @@
+name: Extension release
+
+on:
+  push:
+    tags: ["ext-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build extension bundles
+        run: bun run ext:build
+
+      - name: Lint extension (web-ext)
+        run: bun run ext:lint
+
+      - name: Package zips
+        run: |
+          VERSION=$(jq -r .version extension/manifest.json)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          (cd dist-extension/chromium && zip -qr "../../tsbus-devtools-chromium-v$VERSION.zip" .)
+          (cd dist-extension/firefox && zip -qr "../../tsbus-devtools-firefox-v$VERSION.zip" .)
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tsbus-devtools-v${{ env.VERSION }}
+          path: tsbus-devtools-*.zip
+
+      - name: Attach to GitHub release
+        if: startsWith(github.ref, 'refs/tags/ext-v')
+        run: |
+          gh release create "$GITHUB_REF_NAME" tsbus-devtools-*.zip \
+            --title "tsbus DevTools $GITHUB_REF_NAME" \
+            --notes "Browser extension build. Chromium zip installs in Chrome/Edge/Brave; Firefox zip is the AMO submission bundle."
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # ---- Store publishing: enable once store accounts + secrets exist ----
+      #
+      # Chrome Web Store (needs CWS_EXTENSION_ID, CWS_CLIENT_ID,
+      # CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN):
+      # - name: Publish to Chrome Web Store
+      #   run: |
+      #     bunx chrome-webstore-upload-cli upload \
+      #       --source "tsbus-devtools-chromium-v$VERSION.zip" \
+      #       --extension-id "${{ secrets.CWS_EXTENSION_ID }}" \
+      #       --client-id "${{ secrets.CWS_CLIENT_ID }}" \
+      #       --client-secret "${{ secrets.CWS_CLIENT_SECRET }}" \
+      #       --refresh-token "${{ secrets.CWS_REFRESH_TOKEN }}" \
+      #       --auto-publish
+      #
+      # Firefox Add-ons (needs AMO_JWT_ISSUER, AMO_JWT_SECRET):
+      # - name: Sign and submit to AMO
+      #   run: |
+      #     bunx web-ext sign --source-dir=dist-extension/firefox \
+      #       --channel=listed \
+      #       --api-key "${{ secrets.AMO_JWT_ISSUER }}" \
+      #       --api-secret "${{ secrets.AMO_JWT_SECRET }}"

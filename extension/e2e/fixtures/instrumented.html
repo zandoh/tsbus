@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>tsbus e2e fixture</title>
+  </head>
+  <body>
+    <h1>tsbus instrumented fixture</h1>
+    <script type="module">
+      import { createEventBus } from "/dist/index.js";
+      import { createDevtoolsPlugin } from "/dist/devtools.js";
+
+      const devtools = createDevtoolsPlugin({ name: "e2e-app" });
+      const bus = devtools.connect(createEventBus({ plugins: [devtools.plugin] }));
+
+      bus.on("user:login", () => {});
+      bus.on("boom", () => {
+        throw new Error("kaboom");
+      });
+
+      await bus.emit("user:login", { id: "1", email: "e2e@transit.dev" });
+      await bus.emit("ghost:event", {});
+      await bus.emit("boom", {});
+      window.__fixtureDone = true;
+    </script>
+  </body>
+</html>

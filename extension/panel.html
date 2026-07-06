@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="panel.css" />
+    <title>tsbus</title>
+  </head>
+  <body>
+    <header class="toolbar">
+      <span class="brand">🚌 tsbus</span>
+      <select id="bus-filter" title="Filter by bus">
+        <option value="">All buses</option>
+      </select>
+      <input id="text-filter" type="search" placeholder="Filter events…" />
+      <span class="spacer"></span>
+      <button id="pause" title="Pause capture">⏸ Pause</button>
+      <button id="clear" title="Clear the log">Clear</button>
+      <button id="export" title="Download the log as JSON">Export</button>
+      <button id="import" title="Load a previously exported log">Import</button>
+      <input id="import-file" type="file" accept="application/json" hidden />
+      <button id="replay" title="Re-emit the checked events in order" disabled>▶ Replay (0)</button>
+    </header>
+
+    <main class="layout">
+      <section class="log-pane">
+        <div class="table-wrap">
+          <table id="log">
+            <thead>
+              <tr>
+                <th class="col-check">
+                  <input id="check-all" type="checkbox" title="Select all visible" />
+                </th>
+                <th class="col-time">Time</th>
+                <th>Event</th>
+                <th>Payload</th>
+                <th class="col-num">Handlers</th>
+                <th class="col-num">ms</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="log-body"></tbody>
+          </table>
+          <div id="empty" class="empty">
+            <p class="empty-title">No bus in service on this page</p>
+            <p>Instrument your bus and reload the page:</p>
+            <pre>
+import { createEventBus } from "@zandoh/tsbus";
+import { createDevtoolsPlugin } from "@zandoh/tsbus/devtools";
+
+const devtools = createDevtoolsPlugin({ name: "app" });
+const bus = devtools.connect(
+  createEventBus({ plugins: [devtools.plugin] }),
+);</pre
+            >
+            <p><code>connect()</code> is optional — without it you can watch, but not dispatch.</p>
+          </div>
+        </div>
+        <div id="detail" class="detail" hidden>
+          <div class="detail-head">
+            <span id="detail-title"></span>
+            <button id="detail-close" title="Close detail">✕</button>
+          </div>
+          <pre id="detail-json"></pre>
+        </div>
+      </section>
+
+      <aside class="side">
+        <h2>Buses</h2>
+        <ul id="buses" class="buses"></ul>
+
+        <h2>Listeners</h2>
+        <div class="table-wrap side-scroll">
+          <table id="listeners">
+            <thead>
+              <tr>
+                <th>Pattern</th>
+                <th class="col-num">Pri</th>
+                <th class="col-num">Runs</th>
+                <th class="col-num">Avg ms</th>
+              </tr>
+            </thead>
+            <tbody id="listeners-body"></tbody>
+          </table>
+        </div>
+
+        <h2>Dispatch</h2>
+        <form id="dispatch-form" class="dispatch">
+          <input
+            id="dispatch-event"
+            type="text"
+            placeholder="event name, e.g. user:login"
+            required
+          />
+          <textarea id="dispatch-payload" rows="4" spellcheck="false">{}</textarea>
+          <div class="dispatch-row">
+            <button type="submit" id="dispatch-btn">🚌 Dispatch</button>
+            <span id="dispatch-status" class="dispatch-status"></span>
+          </div>
+        </form>
+      </aside>
+    </main>
+
+    <script src="panel.js"></script>
+  </body>
+</html>

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>tsbus DevTools demo</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 640px;
+        margin: 40px auto;
+        padding: 0 20px;
+        line-height: 1.6;
+      }
+      h1 {
+        letter-spacing: 0.02em;
+      }
+      button {
+        font: inherit;
+        padding: 8px 14px;
+        margin: 4px 6px 4px 0;
+        border: 2px solid #191a1e;
+        border-radius: 6px;
+        background: #ffb100;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: #f4f4f0;
+      }
+      #status {
+        color: #4b4d52;
+        font-size: 14px;
+      }
+      code {
+        background: #eee;
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>🚌 tsbus DevTools demo</h1>
+    <p>
+      This page runs a bus named <code>demo-app</code> instrumented with
+      <code>@zandoh/tsbus/devtools</code>. Open DevTools → <strong>tsbus</strong> panel, then:
+    </p>
+    <div>
+      <button id="login">Emit user:login</button>
+      <button id="nested">Emit nested (checkout → shipped)</button>
+      <button id="ghost">Emit ghost:event (no listeners)</button>
+      <button id="boom">Emit boom (handler throws)</button>
+    </div>
+    <div>
+      <button id="sub" class="secondary">Add cart:* listener</button>
+      <button id="unsub" class="secondary" disabled>Remove cart:* listener</button>
+      <button id="auto" class="secondary">Start auto-emit</button>
+    </div>
+    <p id="status">idle</p>
+    <p>
+      Things to try in the panel: click a row (detail + pre-filled dispatch), dispatch
+      <code>user:login</code> with a custom payload, check rows and replay them, pause, filter,
+      export the log, and re-import it.
+    </p>
+
+    <script type="module">
+      import { createEventBus } from "/dist/index.js";
+      import { createDevtoolsPlugin } from "/dist/devtools.js";
+
+      const devtools = createDevtoolsPlugin({ name: "demo-app" });
+      const bus = devtools.connect(createEventBus({ plugins: [devtools.plugin] }));
+      const status = document.getElementById("status");
+      const say = (text) => (status.textContent = text);
+
+      bus.on("user:login", (p) => say(`user:login handled for ${p.email ?? p.id ?? "?"}`));
+      bus.on("user:login", () => {}, { priority: 10 });
+      bus.on("order:checkout", async (p) => {
+        await new Promise((r) => setTimeout(r, 30));
+        await bus.emit("order:shipped", { orderId: p.orderId });
+      });
+      bus.on("order:shipped", (p) => say(`order ${p.orderId} shipped (nested emit)`));
+      bus.on("boom", () => {
+        throw new Error("demo handler failure");
+      });
+
+      let n = 0;
+      document.getElementById("login").onclick = () =>
+        bus.emit("user:login", { id: String(++n), email: `rider${n}@transit.dev` });
+      document.getElementById("nested").onclick = () =>
+        bus.emit("order:checkout", { orderId: `A-${++n}` });
+      document.getElementById("ghost").onclick = () => bus.emit("ghost:event", { n: ++n });
+      document.getElementById("boom").onclick = () => bus.emit("boom", {});
+
+      let offCart;
+      const subBtn = document.getElementById("sub");
+      const unsubBtn = document.getElementById("unsub");
+      subBtn.onclick = () => {
+        offCart = bus.onPattern("cart:*", () => {});
+        subBtn.disabled = true;
+        unsubBtn.disabled = false;
+        say("cart:* listener added — check the Listeners table");
+      };
+      unsubBtn.onclick = () => {
+        offCart?.();
+        subBtn.disabled = false;
+        unsubBtn.disabled = true;
+        say("cart:* listener removed");
+      };
+
+      let timer;
+      const autoBtn = document.getElementById("auto");
+      autoBtn.onclick = () => {
+        if (timer) {
+          clearInterval(timer);
+          timer = undefined;
+          autoBtn.textContent = "Start auto-emit";
+          say("auto-emit stopped");
+        } else {
+          timer = setInterval(() => {
+            const events = ["user:login", "order:checkout", "ghost:event"];
+            const event = events[Math.floor(Math.random() * events.length)];
+            bus.emit(event, { id: String(++n), auto: true, orderId: `A-${n}` });
+          }, 1500);
+          autoBtn.textContent = "Stop auto-emit";
+          say("auto-emit running every 1.5s");
+        }
+      };
+    </script>
+  </body>
+</html>

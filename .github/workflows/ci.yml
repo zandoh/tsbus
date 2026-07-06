@@ -51,3 +51,29 @@ jobs:
 
       - name: Run tests
         run: bun run test
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build library and extension bundles
+        run: |
+          bun run build
+          bun run ext:build
+
+      - name: Lint extension (web-ext)
+        run: bun run ext:lint
+
+      - name: Install Playwright browsers
+        run: bunx playwright install --with-deps chromium firefox
+
+      - name: Run extension E2E tests
+        run: bunx playwright test

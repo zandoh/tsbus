@@ -30,6 +30,13 @@
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "devtools": [
+        "./dist/devtools.d.ts"
+      ]
+    }
+  },
   "exports": {
     ".": {
       "import": {
@@ -39,6 +46,16 @@
       "require": {
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
+      }
+    },
+    "./devtools": {
+      "import": {
+        "types": "./dist/devtools.d.ts",
+        "default": "./dist/devtools.js"
+      },
+      "require": {
+        "types": "./dist/devtools.d.cts",
+        "default": "./dist/devtools.cjs"
       }
     }
   },
@@ -60,11 +77,15 @@
     "bench": "vitest bench",
     "release": "changeset version && bun run build && npm publish --access=public",
     "release:dry": "changeset && changeset version && bun run build && npm publish --access=public --dry-run",
-    "prepare": "simple-git-hooks"
+    "prepare": "simple-git-hooks",
+    "ext:build": "bun extension/build.mjs",
+    "ext:lint": "web-ext lint --source-dir=dist-extension/firefox --no-input",
+    "ext:e2e": "bun run build && bun run ext:build && playwright test"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.4",
     "@changesets/cli": "^2.27.11",
+    "@playwright/test": "^1.61.1",
     "eventemitter3": "^5.0.4",
     "git-cliff": "^2.13.1",
     "knip": "^5",
@@ -74,14 +95,16 @@
     "simple-git-hooks": "^2.11.1",
     "tsup": "^8.5.0",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "web-ext": "^10.4.0"
   },
   "simple-git-hooks": {
     "pre-commit": "bun run check"
   },
   "knip": {
     "ignore": [
-      "site/**"
+      "site/**",
+      "extension/**"
     ]
   }
 }
