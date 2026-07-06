@@ -1,6 +1,6 @@
 {
   "name": "@zandoh/tsbus",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Lightweight, type-safe EventBus built with web primitives",
   "keywords": [
     "emitter",
@@ -61,7 +61,7 @@
     "prepare": "simple-git-hooks"
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "^0.17.2",
+    "@arethetypeswrong/cli": "^0.18.4",
     "@changesets/cli": "^2.27.11",
     "eventemitter3": "^5.0.4",
     "knip": "^5",
