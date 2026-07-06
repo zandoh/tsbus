@@ -12,6 +12,7 @@ generated from [Conventional Commits](https://www.conventionalcommits.org) by [g
 ### Miscellaneous
 
 - Migrate workflows from pnpm to bun ([6f22c18](https://github.com/zandoh/tsbus/commit/6f22c183e37a26b72617e76647ce55f6490161ec))
+- Generate release notes with git-cliff ([687c059](https://github.com/zandoh/tsbus/commit/687c05965656b72cc88a852a4c0f3a02511eb70f))
 
 ## [0.0.1](https://github.com/zandoh/tsbus/releases/tag/v0.0.1) - 2026-06-23
 
