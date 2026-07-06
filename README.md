@@ -1,29 +1,44 @@
-# tsbus
+<p align="center">
+  <img src="https://raw.githubusercontent.com/zandoh/tsbus/main/assets/pkg-logo.svg" alt="tsbus logo" width="120" />
+</p>
 
-A lightweight, type-safe event bus for TypeScript applications. Built with zero dependencies and native web primitives.
+<h1 align="center">tsbus</h1>
+
+<p align="center">
+  A lightweight, type-safe event bus for TypeScript — wildcard patterns, priorities, and a plugin system, with zero dependencies.
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@zandoh/tsbus"><img src="https://img.shields.io/npm/v/%40zandoh%2Ftsbus" alt="npm version" /></a>
+  <a href="https://github.com/zandoh/tsbus/actions/workflows/ci.yml"><img src="https://github.com/zandoh/tsbus/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
+  <a href="https://github.com/zandoh/tsbus/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/%40zandoh%2Ftsbus" alt="license" /></a>
+</p>
 
 ## Features
 
-- **Type-safe** - Full TypeScript support with strongly-typed event maps
-- **Wildcard patterns** - Subscribe to multiple events using `user:*` or `*` patterns
-- **Priority-based execution** - Control handler execution order with configurable priorities
-- **Async/Sync handlers** - Support for both Promise-based and synchronous handlers
-- **Plugin system** - Extend functionality with lifecycle hooks
-- **Zero dependencies** - Built with native JavaScript/TypeScript
-- **Lightweight** - Approximately 2KB minified and gzipped
+- **Type-safe** — events and payloads are checked end-to-end via a typed event map
+- **Wildcard patterns** — subscribe to families of events with `user:*` or everything with `*`
+- **Priority ordering** — handlers run in priority order (higher first, FIFO within the same priority)
+- **Sync and async handlers** — `emit()` returns a promise that resolves when every handler has completed
+- **Plugin system** — observe the bus lifecycle (init, subscribe, emit, errors) with isolated, parallel hooks
+- **Error isolation** — a throwing handler never breaks the emit or other handlers; route errors to an `onError` callback
+- **Zero dependencies** — no runtime-specific APIs; works in browsers, Node.js, Bun, and Deno
+- **Small** — about 2 kB gzipped, tree-shakeable, ships ESM and CJS with full type declarations
 
 ## Installation
 
 ```bash
-pnpm add tsbus
+npm install @zandoh/tsbus
+# or
+bun add @zandoh/tsbus
 ```
 
-## Usage
+## Quick start
 
 ```typescript
-import { createEventBus } from "tsbus";
+import { createEventBus } from "@zandoh/tsbus";
 
-// Define your event types
+// Define your event map: event name -> payload type
 interface AppEvents {
   "user:login": { id: string; email: string };
   "user:logout": { id: string };
@@ -32,56 +47,44 @@ interface AppEvents {
 
 const bus = createEventBus<AppEvents>();
 
-// Subscribe to events
-bus.on("user:login", (payload) => {
+// Subscribe (returns an unsubscribe function)
+const unsubscribe = bus.on("user:login", (payload) => {
   console.log("User logged in:", payload.email);
 });
 
-// Subscribe with wildcards
+// Subscribe to a wildcard pattern
 bus.onPattern("user:*", (payload) => {
   console.log("User event:", payload);
 });
 
-// Subscribe with priority (higher executes first)
-bus.on(
-  "user:login",
-  (payload) => {
-    console.log("High priority handler");
-  },
-  { priority: 10 },
-);
+// Higher priority runs first
+bus.on("user:login", auditHandler, { priority: 10 });
 
-// Emit events
-await bus.emit("user:login", {
-  id: "123",
-  email: "user@example.com",
-});
-
-// One-time listeners
+// One-time listener
 bus.once("app:init", () => {
   console.log("App initialized");
 });
 
-// Unsubscribe
-const unsubscribe = bus.on("user:logout", handler);
+// Emit — resolves after all matching handlers complete
+await bus.emit("user:login", { id: "123", email: "user@example.com" });
+
 unsubscribe();
 ```
 
-## API Reference
+## API
 
 ### `createEventBus<TEventMap>(config?)`
 
-Creates a new EventBus instance.
+Creates a new `EventBus` instance.
 
-**Config:**
-
-- `plugins` - Plugins with lifecycle hooks (see [Plugins](#plugins))
-- `trackStats` - Enable per-handler duration tracking; `avgDuration` in `getListeners()` stays 0 without it (default: false)
-- `onError` - Called when a handler throws or rejects. Handler errors never propagate out of `emit()`; without this callback (and without a plugin `onError` hook) they are dropped silently
+| Option       | Type                                          | Default | Description                                                                                                                                                                              |
+| ------------ | --------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`    | `Plugin[]`                                    | `[]`    | Plugins with lifecycle hooks — see [Plugins](#plugins)                                                                                                                                   |
+| `trackStats` | `boolean`                                     | `false` | Track execution durations; without it, `avgDuration` in `getListeners()` and the `duration` passed to plugin `onAfterEmit` hooks are always `0` (`executionCount` is tracked either way) |
+| `onError`    | `(event, payload, error, listenerId) => void` | —       | Called when a handler throws or rejects. Handler errors never propagate out of `emit()`; without this callback (or a plugin `onError` hook) they are dropped silently                    |
 
 ```typescript
 const bus = createEventBus<AppEvents>({
-  plugins: [loggingPlugin],
   trackStats: true,
   onError: (event, payload, error, listenerId) => {
     console.error(`Handler for ${event} failed:`, error);
@@ -91,90 +94,45 @@ const bus = createEventBus<AppEvents>({
 
 ### `bus.on(event, handler, options?)`
 
-Subscribe to an event. Returns an unsubscribe function.
+Subscribes to an exact event. Returns an unsubscribe function.
 
-**Options:**
-
-- `priority` - Execution priority (default: 0, higher values execute first)
-- `once` - Auto-remove after first execution (default: false)
-
-```typescript
-const unsubscribe = bus.on(
-  "user:login",
-  (payload) => {
-    console.log("Login:", payload.email);
-  },
-  { priority: 10 },
-);
-
-unsubscribe();
-```
+Options: `priority` (number, default `0`, higher runs first) and `once` (boolean, default `false`).
 
 ### `bus.onPattern(pattern, handler, options?)`
 
-Subscribe to events matching a wildcard pattern. Supports `*` for matching any segment.
-
-```typescript
-bus.onPattern("user:*", (payload) => {
-  console.log("User event:", payload);
-});
-```
+Subscribes to every event matching a wildcard pattern. `*` matches any sequence of characters, including separators — `user:*` matches `user:login` as well as `user:profile:update`, and `"*"` alone matches every event. Because a pattern can match many events, the handler's payload is typed `unknown`.
 
 ### `bus.once(event, handler, options?)`
 
-Subscribe to an event that automatically unsubscribes after first execution.
-
-```typescript
-bus.once("app:init", () => {
-  console.log("Initialized");
-});
-```
+Subscribes to an event and automatically unsubscribes after the first execution. Accepts `priority`.
 
 ### `bus.emit(event, payload)`
 
-Emit an event to all matching listeners. Returns a Promise that resolves after all handlers complete.
-
-```typescript
-await bus.emit("user:login", { id: "123", email: "user@example.com" });
-```
+Emits an event to all matching listeners. Handlers execute **sequentially** in priority order (FIFO within the same priority); async handlers are awaited before the next one runs. Returns a `Promise<void>` that resolves once every handler has completed. Handler errors are captured, not thrown — see [Error handling](#error-handling).
 
 ### `bus.off(listenerId)`
 
-Remove a specific listener by ID.
-
-```typescript
-const unsubscribe = bus.on("user:login", handler);
-unsubscribe();
-```
+Removes a single listener by its `symbol` ID. Listener IDs are exposed through `getListeners()`; for the common case, prefer calling the unsubscribe function returned by `on` / `onPattern` / `once`.
 
 ### `bus.offAll(event?)`
 
-Remove all listeners for a specific event, or all listeners if no event is specified.
-
-```typescript
-bus.offAll("user:login"); // Remove all user:login listeners
-bus.offAll(); // Remove all listeners
-```
+Removes all listeners for one event, or every listener on the bus when called with no argument.
 
 ### `bus.getListeners(event?)`
 
-Get active listeners for an event or all events.
-
-```typescript
-const listeners = bus.getListeners("user:login");
-```
+Returns a `Map` of subscription patterns to listener metadata (`id`, `priority`, `once`, `pattern`, `addedAt`, `executionCount`, `avgDuration`), optionally filtered to listeners matching one event. Useful for debugging and introspection.
 
 ## Plugins
 
-Extend EventBus functionality with lifecycle hooks:
+Plugins observe the bus lifecycle. All hooks are optional and may be sync or async; hooks for a given moment run **in parallel across plugins**, and a hook that throws or rejects is isolated — it never interrupts the emit or other plugins.
 
 ```typescript
-import type { Plugin } from "tsbus";
+import type { Plugin } from "@zandoh/tsbus";
 
 const loggingPlugin: Plugin<AppEvents> = {
   name: "logger",
   onInit: () => console.log("EventBus initialized"),
-  onBeforeEmit: (event, payload) => console.log(`Emitting ${String(event)}`, payload),
+  onBeforeEmit: (event, payload) => console.log(`Emitting ${String(event)}`),
   onAfterEmit: (event, payload, duration, handlerCount) => {
     console.log(`${String(event)} completed in ${duration}ms (${handlerCount} handlers)`);
   },
@@ -184,20 +142,22 @@ const loggingPlugin: Plugin<AppEvents> = {
 const bus = createEventBus<AppEvents>({ plugins: [loggingPlugin] });
 ```
 
-**Available hooks:**
+| Hook            | Signature                                  | Fires when                                                                        |
+| --------------- | ------------------------------------------ | --------------------------------------------------------------------------------- |
+| `onInit`        | `()`                                       | The bus is created                                                                |
+| `onSubscribe`   | `(event, listenerId)`                      | A listener is added                                                               |
+| `onUnsubscribe` | `(event, listenerId)`                      | A listener is removed — manually, or when a `once` listener expires after running |
+| `onBeforeEmit`  | `(event, payload)`                         | Before matching handlers run                                                      |
+| `onAfterEmit`   | `(event, payload, duration, handlerCount)` | After all handlers complete                                                       |
+| `onError`       | `(event, payload, error, listenerId?)`     | A handler throws or rejects                                                       |
 
-- `onInit()` - EventBus initialization
-- `onSubscribe(event, listenerId)` - Listener subscription
-- `onUnsubscribe(event, listenerId)` - Listener removal (manual, or a `once` listener expiring after it runs)
-- `onBeforeEmit(event, payload)` - Before event emission
-- `onAfterEmit(event, payload, duration, handlerCount)` - After event emission
-- `onError(event, payload, error, handler?)` - Handler error
+## Error handling
 
-All hooks support both synchronous and async return types. For a given lifecycle moment, hooks run in parallel across plugins; a hook that throws or rejects is logged and isolated — it never interrupts the emit or other plugins.
+`emit()` never rejects because of a handler: errors are caught per listener, the remaining handlers still run, and the error is routed to the `onError` config callback and any plugin `onError` hooks. If neither is registered, errors are dropped silently — register at least one in production. Listener stats (`executionCount`, `avgDuration`) count only successful runs.
 
-## TypeScript Support
+## TypeScript
 
-Event maps provide full type safety for events and payloads:
+The event map makes both event names and payloads compile-time checked:
 
 ```typescript
 interface AppEvents {
@@ -207,11 +167,27 @@ interface AppEvents {
 
 const bus = createEventBus<AppEvents>();
 
-await bus.emit("user:login", { id: "123", email: "user@example.com" }); // Valid
-await bus.emit("user:login", { id: 123 }); // Type error
-await bus.emit("unknown:event", {}); // Type error
+await bus.emit("user:login", { id: "123", email: "user@example.com" }); // ok
+await bus.emit("user:login", { id: 123 }); // type error: wrong payload
+await bus.emit("unknown:event", {}); // type error: unknown event
 ```
+
+Exported types: `EventBus`, `EventBusConfig`, `EventMap`, `Plugin`, `ListenerHandler`, `ListenerInfo`, `ListenerMap`, `SubscribeOptions`.
+
+## Development
+
+This repo uses [Bun](https://bun.sh) for package management and scripts:
+
+```bash
+bun install
+bun run check   # lint, format check, knip, type-check
+bun run test    # vitest
+bun run bench   # benchmarks vs. eventemitter3 and mitt
+bun run build   # tsup — ESM + CJS + declarations
+```
+
+Releases follow [Conventional Commits](https://www.conventionalcommits.org); the [changelog](CHANGELOG.md) is generated with [git-cliff](https://git-cliff.org).
 
 ## License
 
-MIT
+[MIT](LICENSE)
