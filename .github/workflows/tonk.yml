@@ -1,5 +1,5 @@
 # Repo activity to Discord via the shared tonk layer. The webhook URL lives
-# ONLY in the DISCORD_WEBHOOK Actions secret — never in this file or logs.
+# ONLY in the TONK_DISCORD_WEBHOOK Actions secret — never in this file or logs.
 # Untrusted text (issue/PR titles) flows through action inputs into env vars
 # and is JSON-encoded with jq inside the action, so it cannot inject into the
 # shell or the payload. No code is checked out and no permissions are granted
@@ -33,7 +33,7 @@ jobs:
       actions: read # recovery detection reads previous run conclusions
     uses: zandoh/tonk/.github/workflows/notify.yml@v1
     secrets:
-      webhook: ${{ secrets.DISCORD_WEBHOOK }}
+      webhook: ${{ secrets.TONK_DISCORD_WEBHOOK }}
 
   # Successes are noisy, so the reusable workflow skips them — except
   # Extension release, which is worth celebrating.
@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: zandoh/tonk/actions/discord-notify@v1
         with:
-          webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          webhook-url: ${{ secrets.TONK_DISCORD_WEBHOOK }}
           status: success
           title: Extension release succeeded on ${{ github.event.workflow_run.head_branch }}
           description: ${{ github.event.workflow_run.display_title }}
@@ -60,7 +60,7 @@ jobs:
     steps:
       - uses: zandoh/tonk/actions/discord-notify@v1
         with:
-          webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          webhook-url: ${{ secrets.TONK_DISCORD_WEBHOOK }}
           title: 🎫 Issue #${{ github.event.issue.number }} ${{ github.event.action }}
           description: ${{ github.event.issue.title }} (by ${{ github.event.issue.user.login }})
           url: ${{ github.event.issue.html_url }}
@@ -73,7 +73,7 @@ jobs:
     steps:
       - uses: zandoh/tonk/actions/discord-notify@v1
         with:
-          webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          webhook-url: ${{ secrets.TONK_DISCORD_WEBHOOK }}
           title: 🔀 PR #${{ github.event.pull_request.number }} ${{ github.event.pull_request.merged && 'merged' || github.event.action }}
           description: ${{ github.event.pull_request.title }} (by ${{ github.event.pull_request.user.login }})
           url: ${{ github.event.pull_request.html_url }}
@@ -86,7 +86,7 @@ jobs:
     steps:
       - uses: zandoh/tonk/actions/discord-notify@v1
         with:
-          webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          webhook-url: ${{ secrets.TONK_DISCORD_WEBHOOK }}
           title: "🚌 Release published: ${{ github.event.release.tag_name }}"
           description: Now departing.
           url: ${{ github.event.release.html_url }}
