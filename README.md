@@ -151,6 +151,20 @@ const bus = createEventBus<AppEvents>({ plugins: [loggingPlugin] });
 | `onAfterEmit`   | `(event, payload, duration, handlerCount)` | After all handlers complete                                                       |
 | `onError`       | `(event, payload, error, listenerId?)`     | A handler throws or rejects                                                       |
 
+## DevTools
+
+A browser extension in [`extension/`](extension/) adds a **tsbus** panel to Chrome DevTools: a live log of every emit (with payloads, durations, handler counts, and errors), listener inspection, and the ability to dispatch or replay events from the panel. Instrument your bus with the bundled plugin:
+
+```typescript
+import { createEventBus } from "@zandoh/tsbus";
+import { createDevtoolsPlugin } from "@zandoh/tsbus/devtools";
+
+const devtools = createDevtoolsPlugin({ name: "app" });
+const bus = devtools.connect(createEventBus<AppEvents>({ plugins: [devtools.plugin] }));
+```
+
+The plugin is SSR-safe and inert when the extension isn't installed. See the [extension README](extension/README.md) for install and usage details.
+
 ## Error handling
 
 `emit()` never rejects because of a handler: errors are caught per listener, the remaining handlers still run, and the error is routed to the `onError` config callback and any plugin `onError` hooks. If neither is registered, errors are dropped silently — register at least one in production. Listener stats (`executionCount`, `avgDuration`) count only successful runs.
