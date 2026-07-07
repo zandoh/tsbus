@@ -235,6 +235,35 @@ describe("createDevtoolsPlugin", () => {
     expect(login?.depth).toBe(0);
   });
 
+  it("attributes duration to the right emit for concurrent same-event emits", async () => {
+    const devtools = createDevtoolsPlugin<TestEvents>({ transport: fake.transport });
+    const bus = createEventBus<TestEvents>({ plugins: [devtools.plugin] });
+
+    bus.on("user:login", async (p) => {
+      await new Promise((resolve) => setTimeout(resolve, p.id === "first" ? 40 : 90));
+    });
+
+    // "first" starts, and while it is still in flight "second" starts too.
+    // "first" then resolves before "second" — the exact scenario an
+    // event-name-only LIFO scan gets wrong: at the moment "first" resolves,
+    // "second" (pushed later, still pending) sits on top of the pending
+    // stack, so a name-only scan would hand "first" the later start time
+    // that belongs to "second", shrinking its reported duration.
+    const first = bus.emit("user:login", { id: "first" });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    const second = bus.emit("user:login", { id: "second" });
+    await Promise.all([first, second]);
+    await flush();
+
+    const events = ofKind(fake.sent, "event").filter((e) => e.event === "user:login");
+    expect(events).toHaveLength(2);
+    const byId = (id: string) => events.find((e) => (e.payload as { id?: string }).id === id)!;
+    // "first" ran for ~40ms from its own start. If it were wrongly matched to
+    // "second"'s later start (pushed ~15ms in), its reported duration would
+    // collapse to ~25ms. Assert it reflects its true ~40ms lifetime.
+    expect(byId("first").durationMs).toBeGreaterThanOrEqual(32);
+  });
+
   it("is inert in non-browser environments without a transport", async () => {
     const devtools = createDevtoolsPlugin<TestEvents>();
     const bus = devtools.connect(createEventBus<TestEvents>({ plugins: [devtools.plugin] }));

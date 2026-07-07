@@ -130,7 +130,7 @@ export function createDevtoolsPlugin<TEventMap extends EventMap = EventMap>(
   let unsubscribeTransport: (() => void) | undefined;
   let snapshotScheduled = false;
 
-  const pending: { event: string; start: number }[] = [];
+  const pending: { event: string; payload: unknown; start: number }[] = [];
   const buffer: Extract<DevtoolsMessage, { kind: "event" }>[] = [];
 
   const snapshotListeners = (): DevtoolsListenerSnapshot[] => {
@@ -202,24 +202,36 @@ export function createDevtoolsPlugin<TEventMap extends EventMap = EventMap>(
       sendSnapshot();
     },
 
-    onBeforeEmit: (event) => {
-      pending.push({ event: String(event), start: now() });
+    onBeforeEmit: (event, payload) => {
+      pending.push({ event: String(event), payload, start: now() });
     },
 
     onAfterEmit: (event, payload, _duration, handlerCount) => {
       const eventStr = String(event);
-      // Correlate with the most recent matching onBeforeEmit; nested
-      // emits (emit inside a handler) resolve innermost-first.
+      // Correlate with this emit's onBeforeEmit. The bus passes the same payload
+      // reference to both hooks, so match on (event, payload identity): this
+      // pairs concurrent emits of the same event correctly, where an event-name
+      // scan alone could swap their start times. Fall back to the most recent
+      // same-event entry if no identity match is found.
       let depth = 0;
       let start = now();
+      let matchIndex = -1;
+      let fallbackIndex = -1;
       for (let i = pending.length - 1; i >= 0; i -= 1) {
         const candidate = pending[i];
-        if (candidate?.event === eventStr) {
-          depth = i;
-          start = candidate.start;
-          pending.splice(i, 1);
+        if (candidate?.event !== eventStr) continue;
+        if (fallbackIndex === -1) fallbackIndex = i;
+        if (candidate.payload === payload) {
+          matchIndex = i;
           break;
         }
+      }
+      const index = matchIndex !== -1 ? matchIndex : fallbackIndex;
+      if (index !== -1) {
+        const candidate = pending[index]!;
+        depth = index;
+        start = candidate.start;
+        pending.splice(index, 1);
       }
       seq += 1;
       const entry: Extract<DevtoolsMessage, { kind: "event" }> = {
