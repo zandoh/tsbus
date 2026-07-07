@@ -21,6 +21,15 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Verify tag matches manifest version
+        if: startsWith(github.ref, 'refs/tags/ext-v')
+        run: |
+          VERSION=$(jq -r .version extension/manifest.json)
+          if [ "ext-v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match manifest version $VERSION"
+            exit 1
+          fi
+
       - name: Build extension bundles
         run: bun run ext:build
 
@@ -49,24 +58,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      # ---- Store publishing: enable once store accounts + secrets exist ----
-      #
-      # Chrome Web Store (needs CWS_EXTENSION_ID, CWS_CLIENT_ID,
-      # CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN):
-      # - name: Publish to Chrome Web Store
-      #   run: |
-      #     bunx chrome-webstore-upload-cli upload \
-      #       --source "tsbus-devtools-chromium-v$VERSION.zip" \
-      #       --extension-id "${{ secrets.CWS_EXTENSION_ID }}" \
-      #       --client-id "${{ secrets.CWS_CLIENT_ID }}" \
-      #       --client-secret "${{ secrets.CWS_CLIENT_SECRET }}" \
-      #       --refresh-token "${{ secrets.CWS_REFRESH_TOKEN }}" \
-      #       --auto-publish
-      #
-      # Firefox Add-ons (needs AMO_JWT_ISSUER, AMO_JWT_SECRET):
-      # - name: Sign and submit to AMO
-      #   run: |
-      #     bunx web-ext sign --source-dir=dist-extension/firefox \
-      #       --channel=listed \
-      #       --api-key "${{ secrets.AMO_JWT_ISSUER }}" \
-      #       --api-secret "${{ secrets.AMO_JWT_SECRET }}"
+      # Store uploads run only on ext-v* tags and skip gracefully until
+      # their secrets are configured (see extension/README.md).
+      - name: Publish to Chrome Web Store
+        if: startsWith(github.ref, 'refs/tags/ext-v')
+        env:
+          EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: |
+          if [ -z "$EXTENSION_ID" ]; then
+            echo "CWS secrets not configured — skipping Chrome Web Store upload"
+            exit 0
+          fi
+          bunx chrome-webstore-upload-cli@3 upload \
+            --source "tsbus-devtools-chromium-v$VERSION.zip" \
+            --auto-publish
+
+      - name: Sign and submit to Firefox Add-ons
+        if: startsWith(github.ref, 'refs/tags/ext-v')
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ]; then
+            echo "AMO secrets not configured — skipping Firefox Add-ons submission"
+            exit 0
+          fi
+          bunx web-ext sign --source-dir=dist-extension/firefox --channel=listed
