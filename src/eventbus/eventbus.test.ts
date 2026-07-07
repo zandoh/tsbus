@@ -753,4 +753,111 @@ describe("EventBus", () => {
       expect(received).toBe(true);
     });
   });
+
+  describe("mutation during emit", () => {
+    it("does not skip a delivery when a handler unsubscribes an earlier sibling", async () => {
+      const bus = createEventBus<TestEvents>();
+      const order: string[] = [];
+      const unsubA = bus.on("test:event", () => {
+        order.push("A");
+      });
+      bus.on("test:event", () => {
+        order.push("B");
+        unsubA(); // remove already-run A
+      });
+      bus.on("test:event", () => {
+        order.push("C");
+      });
+
+      await bus.emit("test:event", { message: "x" });
+
+      expect(order).toEqual(["A", "B", "C"]); // C must not be dropped
+    });
+
+    it("does not fire a listener unsubscribed before the loop reaches it", async () => {
+      const bus = createEventBus<TestEvents>();
+      const order: string[] = [];
+      let unsubC = () => {};
+      bus.on("test:event", () => {
+        order.push("A");
+        unsubC();
+      });
+      bus.on("test:event", () => {
+        order.push("B");
+      });
+      unsubC = bus.on("test:event", () => {
+        order.push("C");
+      });
+
+      await bus.emit("test:event", { message: "x" });
+
+      expect(order).toEqual(["A", "B"]); // C removed before it ran
+    });
+
+    it("does not run a listener added during the emit, and does not loop", async () => {
+      const bus = createEventBus<TestEvents>();
+      const order: string[] = [];
+      let added = false;
+      bus.on("test:event", () => {
+        order.push("A");
+        if (!added) {
+          added = true;
+          bus.on(
+            "test:event",
+            () => {
+              order.push("NEW");
+            },
+            { priority: 100 },
+          );
+        }
+      });
+      bus.on("test:event", () => {
+        order.push("B");
+      });
+
+      await bus.emit("test:event", { message: "x" });
+      expect(order).toEqual(["A", "B"]); // NEW did not run this emit
+
+      await bus.emit("test:event", { message: "y" });
+      expect(order).toContain("NEW"); // NEW runs on the next emit
+    });
+
+    it("does not skip a delivery when an async handler unsubscribes an earlier sibling", async () => {
+      const bus = createEventBus<TestEvents>();
+      const order: string[] = [];
+      const unsubA = bus.on("test:event", async () => {
+        order.push("A");
+      });
+      bus.on("test:event", () => {
+        order.push("B");
+        unsubA();
+      });
+      bus.on("test:event", () => {
+        order.push("C");
+      });
+
+      await bus.emit("test:event", { message: "x" });
+
+      expect(order).toEqual(["A", "B", "C"]); // C must not be dropped
+    });
+
+    it("stops not-yet-run listeners from firing when a handler calls offAll", async () => {
+      const bus = createEventBus<TestEvents>();
+      const order: string[] = [];
+      bus.on("test:event", () => {
+        order.push("A");
+        bus.offAll("test:event");
+      });
+      bus.on("test:event", () => {
+        order.push("B");
+      });
+      bus.on("test:event", () => {
+        order.push("C");
+      });
+
+      await expect(bus.emit("test:event", { message: "x" })).resolves.toBeUndefined();
+
+      expect(order).toEqual(["A"]); // B and C must not fire
+    });
+  });
 });

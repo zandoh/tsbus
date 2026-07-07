@@ -136,6 +136,8 @@ export function createEventBus<TEventMap extends EventMap = EventMap>(
   ): Handoff | null => {
     for (let i = startIndex; i < listeners.length; i++) {
       const listener = listeners[i]!;
+      // Unsubscribed mid-emit: it is still in this emit's snapshot; skip it.
+      if (listener.removed) continue;
       // Expired once-listener awaiting sweep (e.g. a re-entrant emit ran it)
       if (listener.once && listener.executionCount > 0) continue;
       const startTime = trackStats ? Date.now() : 0;
@@ -196,14 +198,20 @@ export function createEventBus<TEventMap extends EventMap = EventMap>(
     listeners: readonly Listener[],
     errors: EmitError[] | undefined,
   ): Promise<void> | null => {
+    // Snapshot the matching set: handlers may add or remove listeners mid-emit,
+    // and getMatching often hands back the store's live array. Iterating a copy
+    // means this emit runs exactly the listeners present when it started —
+    // added listeners fire next emit, and index-shifting splices can't skip or
+    // re-run handlers.
+    const view = listeners.length > 0 ? listeners.slice() : listeners;
     emitDepth++;
-    const handoff = runFrom(event, payload, listeners, 0, errors);
+    const handoff = runFrom(event, payload, view, 0, errors);
     if (!handoff) {
       emitDepth--;
       sweepIfIdle();
       return null;
     }
-    return finishAsync(event, payload, listeners, handoff, errors).then(() => {
+    return finishAsync(event, payload, view, handoff, errors).then(() => {
       emitDepth--;
       sweepIfIdle();
     });

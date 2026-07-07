@@ -29,6 +29,12 @@ export interface Listener<T = unknown> {
   executionCount: number;
   /** Total execution duration in milliseconds (for calculating average) */
   totalDuration: number;
+  /**
+   * Tombstone: set true when this listener leaves the store. The emit loop
+   * iterates a snapshot, so a listener unsubscribed mid-emit is still in the
+   * running snapshot; this flag lets the loop skip it instead of firing it.
+   */
+  removed: boolean;
 }
 
 const EMPTY_LISTENERS: Listener[] = [];
@@ -133,6 +139,14 @@ export function createListenerStore(patternMatcher: PatternMatcher): ListenerSto
     listenerIndex.delete(listenerId);
   };
 
+  const markAllRemoved = (map: Map<string, Listener[]>): void => {
+    for (const listeners of map.values()) {
+      for (const listener of listeners) {
+        listener.removed = true;
+      }
+    }
+  };
+
   const collectAllListeners = (map: Map<string, Listener[]>): Array<[string, symbol]> => {
     const collected: Array<[string, symbol]> = [];
 
@@ -185,6 +199,7 @@ export function createListenerStore(patternMatcher: PatternMatcher): ListenerSto
         addedAt: nextId++,
         executionCount: 0,
         totalDuration: 0,
+        removed: false,
       };
       const listenerMap = getMapForPattern(pattern);
       const existing = listenerMap.get(pattern);
@@ -211,6 +226,7 @@ export function createListenerStore(patternMatcher: PatternMatcher): ListenerSto
       const index = existing.findIndex((l) => l.id === listenerId);
       if (index === -1) return false;
 
+      existing[index]!.removed = true;
       existing.splice(index, 1);
       if (existing.length === 0) {
         listenerMap.delete(pattern);
@@ -229,6 +245,7 @@ export function createListenerStore(patternMatcher: PatternMatcher): ListenerSto
       if (listeners) {
         const index = listeners.findIndex((l) => l.id === listenerId);
         if (index !== -1) {
+          listeners[index]!.removed = true;
           listeners.splice(index, 1);
           if (listeners.length === 0) {
             map.delete(pattern);
@@ -242,6 +259,8 @@ export function createListenerStore(patternMatcher: PatternMatcher): ListenerSto
 
     removeAll(event?: string): Array<[string, symbol]> {
       if (event === undefined) {
+        markAllRemoved(exactMatches);
+        markAllRemoved(wildcardPatterns);
         const removed = [
           ...collectAllListeners(exactMatches),
           ...collectAllListeners(wildcardPatterns),
@@ -256,13 +275,15 @@ export function createListenerStore(patternMatcher: PatternMatcher): ListenerSto
       const listeners = exactMatches.get(event) ?? [];
       const removed: Array<[string, symbol]> = listeners.map((l) => [event, l.id]);
 
-      // Clean reverse index for removed listeners
+      // Clean reverse index and tombstone removed listeners
       for (const listener of listeners) {
+        listener.removed = true;
         removeFromIndex(listener.id);
       }
       const wildcardListeners = wildcardPatterns.get(event);
       if (wildcardListeners) {
         for (const listener of wildcardListeners) {
+          listener.removed = true;
           removed.push([event, listener.id]);
           removeFromIndex(listener.id);
         }
