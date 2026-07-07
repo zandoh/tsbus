@@ -529,6 +529,23 @@ describe("EventBus", () => {
       expect(info?.avgDuration).toBeGreaterThan(0);
     });
 
+    it("records sub-millisecond handler durations when trackStats is enabled", async () => {
+      const bus = createEventBus<TestEvents>({ trackStats: true });
+      bus.on("test:event", () => {
+        // A little synchronous work so the handler takes measurable (sub-ms) time.
+        let acc = 0;
+        for (let i = 0; i < 10_000; i++) acc += i;
+        if (acc < 0) throw new Error("unreachable");
+      });
+
+      await bus.emit("test:event", { message: "test" });
+
+      const listeners = bus.getListeners("test:event");
+      const infos = [...listeners.values()].flat();
+      expect(infos).toHaveLength(1);
+      expect(infos[0]!.avgDuration).toBeGreaterThan(0);
+    });
+
     it("should always track executionCount but report avgDuration 0 when disabled", async () => {
       const bus = createEventBus<TestEvents>();
 

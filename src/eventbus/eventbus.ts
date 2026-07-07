@@ -12,6 +12,13 @@ import type { EventBus, EventBusConfig, EventMap } from "./eventbus.types";
 /** Cached resolved promise — avoids allocation on the sync fast path */
 const RESOLVED: Promise<void> = Promise.resolve();
 
+/**
+ * High-resolution clock for stats: sub-millisecond via performance.now(),
+ * falling back to Date.now() where performance is unavailable. Only called on
+ * the timing path, which is gated behind trackStats.
+ */
+const now = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
 /** A handler failure captured during the emit loop, reported to plugins afterwards */
 interface EmitError {
   error: unknown;
@@ -140,14 +147,14 @@ export function createEventBus<TEventMap extends EventMap = EventMap>(
       if (listener.removed) continue;
       // Expired once-listener awaiting sweep (e.g. a re-entrant emit ran it)
       if (listener.once && listener.executionCount > 0) continue;
-      const startTime = trackStats ? Date.now() : 0;
+      const startTime = trackStats ? now() : 0;
       try {
         const result = listener.handler(payload);
         // Thenable detection — hand off to the async continuation
         if (result && typeof (result as PromiseLike<void>).then === "function") {
           return { pending: result as PromiseLike<void>, listener, startTime, nextIndex: i + 1 };
         }
-        recordRun(listener, trackStats ? Date.now() - startTime : 0);
+        recordRun(listener, trackStats ? now() - startTime : 0);
       } catch (error) {
         settleFailure(event, payload, listener, error, errors);
       }
@@ -168,7 +175,7 @@ export function createEventBus<TEventMap extends EventMap = EventMap>(
       try {
         // eslint-disable-next-line no-await-in-loop -- sequential execution preserves listener ordering guarantees
         await handoff.pending;
-        recordRun(handoff.listener, trackStats ? Date.now() - handoff.startTime : 0);
+        recordRun(handoff.listener, trackStats ? now() - handoff.startTime : 0);
       } catch (error) {
         settleFailure(event, payload, handoff.listener, error, errors);
       }
@@ -225,14 +232,14 @@ export function createEventBus<TEventMap extends EventMap = EventMap>(
     const eventStr = String(event);
     await pluginManager!.beforeEmit(event, payload);
 
-    const startTime = trackStats ? Date.now() : 0;
+    const startTime = trackStats ? now() : 0;
     const matchingListeners = getMatching(eventStr);
     const errors: EmitError[] = [];
 
     const pending = runListeners(eventStr, payload, matchingListeners, errors);
     if (pending) await pending;
 
-    const duration = trackStats ? Date.now() - startTime : 0;
+    const duration = trackStats ? now() - startTime : 0;
     await pluginManager!.afterEmit(event, payload, duration, matchingListeners.length);
 
     for (const { error, listenerId } of errors) {
