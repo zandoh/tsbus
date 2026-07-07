@@ -47,8 +47,17 @@ export interface PluginManager<TEventMap extends EventMap> {
  */
 export function createPluginManager<TEventMap extends EventMap>(
   plugins: Plugin<TEventMap>[],
+  onPluginError?: (pluginName: string, hookName: string, error: unknown) => void,
 ): PluginManager<TEventMap> {
   const reportHookError = (pluginName: string, hookName: HookName, error: unknown): void => {
+    if (onPluginError) {
+      try {
+        onPluginError(pluginName, hookName, error);
+      } catch {
+        // A throwing error reporter must never break hook dispatch.
+      }
+      return;
+    }
     logger.error(`Error in plugin "${pluginName}" hook "${hookName}":`, error);
   };
 

@@ -36,6 +36,13 @@ export interface EventBusConfig<TEventMap extends EventMap = EventMap> {
    * `onError` hook) they are dropped silently.
    */
   onError?: (event: string, payload: unknown, error: unknown, listenerId: symbol) => void;
+  /**
+   * Called when a plugin lifecycle hook throws or rejects. Plugin errors are
+   * isolated — a failing hook never interrupts the emit or other plugins.
+   * Without this callback, plugin errors are logged to `console.error`; provide
+   * it to route them elsewhere (or silence them).
+   */
+  onPluginError?: (pluginName: string, hookName: string, error: unknown) => void;
 }
 
 /**

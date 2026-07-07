@@ -38,7 +38,7 @@ export function createEventBus<TEventMap extends EventMap = EventMap>(
   const hasPlugins = (config?.plugins?.length ?? 0) > 0;
   let pluginManager: PluginManager<TEventMap> | undefined;
   if (hasPlugins) {
-    pluginManager = createPluginManager<TEventMap>(config!.plugins!);
+    pluginManager = createPluginManager<TEventMap>(config!.plugins!, config?.onPluginError);
     pluginManager.init();
   }
 

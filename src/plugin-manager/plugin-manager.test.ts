@@ -159,4 +159,73 @@ describe("PluginManager", () => {
       expect(slowHook2).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe("onPluginError", () => {
+    it("should route a synchronous hook throw to onPluginError", async () => {
+      const error = new Error("Plugin error");
+      const errorHook = vi.fn(() => {
+        throw error;
+      });
+      const onPluginError = vi.fn();
+
+      const plugin: Plugin<TestEvents> = { name: "plugin", onBeforeEmit: errorHook };
+
+      const manager = createPluginManager([plugin], onPluginError);
+      await manager.beforeEmit("test:event", { message: "hi" });
+
+      expect(onPluginError).toHaveBeenCalledWith("plugin", "onBeforeEmit", error);
+    });
+
+    it("should route an async hook rejection to onPluginError", async () => {
+      const error = new Error("Async plugin error");
+      const rejectingHook = vi.fn(async () => {
+        throw error;
+      });
+      const onPluginError = vi.fn();
+
+      const plugin: Plugin<TestEvents> = { name: "plugin", onAfterEmit: rejectingHook };
+
+      const manager = createPluginManager([plugin], onPluginError);
+      await manager.afterEmit("test:event", { message: "hi" }, 12, 3);
+
+      expect(onPluginError).toHaveBeenCalledWith("plugin", "onAfterEmit", error);
+    });
+
+    it("should log to console.error when onPluginError is not provided", async () => {
+      const errorHook = vi.fn(() => {
+        throw new Error("Plugin error");
+      });
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const plugin: Plugin<TestEvents> = { name: "plugin", onBeforeEmit: errorHook };
+
+      const manager = createPluginManager([plugin]);
+      await manager.beforeEmit("test:event", { message: "hi" });
+
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      consoleErrorSpy.mockRestore();
+    });
+
+    it("should not break dispatch when onPluginError itself throws", async () => {
+      const errorHook = vi.fn(() => {
+        throw new Error("Plugin error");
+      });
+      const survivorHook = vi.fn();
+      const onPluginError = vi.fn(() => {
+        throw new Error("Reporter error");
+      });
+
+      const manager = createPluginManager<TestEvents>(
+        [
+          { name: "erroring", onBeforeEmit: errorHook },
+          { name: "survivor", onBeforeEmit: survivorHook },
+        ],
+        onPluginError,
+      );
+
+      await expect(manager.beforeEmit("test:event", { message: "hi" })).resolves.toBeUndefined();
+      expect(survivorHook).toHaveBeenCalledTimes(1);
+      expect(onPluginError).toHaveBeenCalledTimes(1);
+    });
+  });
 });

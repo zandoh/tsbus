@@ -481,6 +481,22 @@ describe("EventBus", () => {
       expect(pluginOnError).toHaveBeenCalledTimes(1);
     });
 
+    it("should route plugin hook errors to the config onPluginError callback", async () => {
+      const onPluginError = vi.fn();
+      const hookError = new Error("hook failure");
+      const plugin: Plugin<TestEvents> = {
+        name: "test",
+        onBeforeEmit: () => {
+          throw hookError;
+        },
+      };
+
+      const bus = createEventBus<TestEvents>({ plugins: [plugin], onPluginError });
+
+      await expect(bus.emit("test:event", { message: "test" })).resolves.toBeUndefined();
+      expect(onPluginError).toHaveBeenCalledWith("test", "onBeforeEmit", hookError);
+    });
+
     it("should keep emitting when the onError callback itself throws", async () => {
       const onError = vi.fn(() => {
         throw new Error("reporter failure");

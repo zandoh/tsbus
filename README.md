@@ -77,11 +77,12 @@ unsubscribe();
 
 Creates a new `EventBus` instance.
 
-| Option       | Type                                          | Default | Description                                                                                                                                                                              |
-| ------------ | --------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `plugins`    | `Plugin[]`                                    | `[]`    | Plugins with lifecycle hooks — see [Plugins](#plugins)                                                                                                                                   |
-| `trackStats` | `boolean`                                     | `false` | Track execution durations; without it, `avgDuration` in `getListeners()` and the `duration` passed to plugin `onAfterEmit` hooks are always `0` (`executionCount` is tracked either way) |
-| `onError`    | `(event, payload, error, listenerId) => void` | —       | Called when a handler throws or rejects. Handler errors never propagate out of `emit()`; without this callback (or a plugin `onError` hook) they are dropped silently                    |
+| Option          | Type                                          | Default | Description                                                                                                                                                                              |
+| --------------- | --------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`       | `Plugin[]`                                    | `[]`    | Plugins with lifecycle hooks — see [Plugins](#plugins)                                                                                                                                   |
+| `trackStats`    | `boolean`                                     | `false` | Track execution durations; without it, `avgDuration` in `getListeners()` and the `duration` passed to plugin `onAfterEmit` hooks are always `0` (`executionCount` is tracked either way) |
+| `onError`       | `(event, payload, error, listenerId) => void` | —       | Called when a handler throws or rejects. Handler errors never propagate out of `emit()`; without this callback (or a plugin `onError` hook) they are dropped silently                    |
+| `onPluginError` | `(pluginName, hookName, error) => void`       | —       | Called when a plugin lifecycle hook throws or rejects; without it, plugin errors are logged to `console.error`                                                                           |
 
 ```typescript
 const bus = createEventBus<AppEvents>({
@@ -124,7 +125,7 @@ Returns a `Map` of subscription patterns to listener metadata (`id`, `priority`,
 
 ## Plugins
 
-Plugins observe the bus lifecycle. All hooks are optional and may be sync or async; hooks for a given moment run **in parallel across plugins**, and a hook that throws or rejects is isolated — it never interrupts the emit or other plugins.
+Plugins observe the bus lifecycle. All hooks are optional and may be sync or async; hooks for a given moment run **in parallel across plugins**, and a hook that throws or rejects is isolated — it never interrupts the emit or other plugins. By default, a failing hook is logged to `console.error`; pass `onPluginError` to `createEventBus` to route these failures elsewhere instead.
 
 ```typescript
 import type { Plugin } from "@zandoh/tsbus";
