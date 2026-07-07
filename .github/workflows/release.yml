@@ -24,6 +24,8 @@ jobs:
           bun-version: latest
 
       - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run test
       - run: bun run build
 
       # ZC TODO: Enable this step after proper library setup
