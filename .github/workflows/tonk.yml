@@ -2,12 +2,10 @@
 # ONLY in the TONK_DISCORD_WEBHOOK Actions secret — never in this file or logs.
 # Untrusted text (issue/PR titles) flows through action inputs into env vars
 # and is JSON-encoded with jq inside the action, so it cannot inject into the
-# shell or the payload. No code is checked out and no permissions are granted
-# beyond the run-history read the recovery check needs.
+# shell or the payload. No code is checked out.
 #
-# Every job carries the repository guard: pull_request_target runs DO expose
-# secrets to fork-originated events, so skipping on forks is a real boundary
-# here, not just noise reduction.
+# PR lifecycle notifications use the shared pr.yml on the fork-safe
+# pull_request event: fork PRs receive no secret, so they skip silently.
 #
 # Personality and event toggles: .github/discord.yml
 name: tonk
@@ -18,8 +16,8 @@ on:
     types: [completed]
   issues:
     types: [opened, reopened, closed]
-  pull_request_target:
-    types: [opened, closed]
+  pull_request:
+    types: [opened, reopened, closed]
   release:
     types: [published]
 
@@ -66,17 +64,15 @@ jobs:
           url: ${{ github.event.issue.html_url }}
           color: "16756480"
 
+  # PR lifecycle via the shared reusable workflow (opened / reopened / merged /
+  # closed), replacing the previous hand-rolled pull_request_target embed.
   pull-request:
-    if: github.event_name == 'pull_request_target' && github.repository == 'zandoh/tsbus'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: zandoh/tonk@v2
-        with:
-          webhook-url: ${{ secrets.TONK_DISCORD_WEBHOOK }}
-          title: 🔀 PR #${{ github.event.pull_request.number }} ${{ github.event.pull_request.merged && 'merged' || github.event.action }}
-          description: ${{ github.event.pull_request.title }} (by ${{ github.event.pull_request.user.login }})
-          url: ${{ github.event.pull_request.html_url }}
-          color: "3447003"
+    if: github.event_name == 'pull_request' && github.repository == 'zandoh/tsbus'
+    permissions:
+      contents: read # reads .github/discord.yml
+    uses: zandoh/tonk/.github/workflows/pr.yml@v2
+    secrets:
+      webhook: ${{ secrets.TONK_DISCORD_WEBHOOK }}
 
   release:
     if: github.event_name == 'release' && github.repository == 'zandoh/tsbus'
