@@ -1,6 +1,6 @@
 {
   "name": "@zandoh/tsbus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lightweight, type-safe EventBus built with web primitives",
   "keywords": [
     "emitter",

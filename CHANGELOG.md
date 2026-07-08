@@ -3,6 +3,44 @@
 All notable changes to this project are documented in this file,
 generated from [Conventional Commits](https://www.conventionalcommits.org) by [git-cliff](https://git-cliff.org).
 
+## [0.2.0](https://github.com/zandoh/tsbus/releases/tag/v0.2.0) - 2026-07-08
+
+### Features
+
+- **site:** Add GitHub Pages website with live playground ([de24ae0](https://github.com/zandoh/tsbus/commit/de24ae0be95e991f27691c82b6ff54629381ef45))
+- **devtools:** Add devtools instrumentation plugin ([462c389](https://github.com/zandoh/tsbus/commit/462c389b1332bea954b56f3f694b61b766e91ddd))
+- **extension:** Add tsbus DevTools browser extension with CI/CD ([b3fa459](https://github.com/zandoh/tsbus/commit/b3fa45998b4a97a84b86173fb0be3973078ccb51))
+- **eventbus:** Add onPluginError config for routing plugin hook failures ([cd6462e](https://github.com/zandoh/tsbus/commit/cd6462e0dd13c29558d75eb7327ed961fa064646))
+
+### Bug fixes
+
+- **ci:** Grant contents:read so tonk can fetch discord.yml ([ec8621c](https://github.com/zandoh/tsbus/commit/ec8621ca77ff633f029c00dcb09f7472b7dd2d63))
+- **eventbus:** Don't drop deliveries when handlers mutate listeners mid-emit ([cc6dcec](https://github.com/zandoh/tsbus/commit/cc6dcecdd426fc366a975625238c152b9c3c9c85))
+- **devtools:** Correlate emit timing by payload identity ([0ba0d86](https://github.com/zandoh/tsbus/commit/0ba0d86fed889a2dcc4351d478e6fbff9959489f))
+
+### Performance
+
+- **eventbus:** Use performance.now() for handler duration stats ([169972e](https://github.com/zandoh/tsbus/commit/169972e156e932e4ba1a34ca44b7a5091489045a))
+
+### Documentation
+
+- **changelog:** Fold git-cliff setup commit into v0.1.0 notes ([80b449e](https://github.com/zandoh/tsbus/commit/80b449e2f37cf9e987254e73aa36b611a6129059))
+- **readme:** Rewrite for accuracy and professional presentation ([c049e5d](https://github.com/zandoh/tsbus/commit/c049e5d8923badb19ee1e7dac7370392c61e8724))
+
+### Refactoring
+
+- Migrate Discord notifications to shared tonk layer ([faad3ec](https://github.com/zandoh/tsbus/commit/faad3ece6c0b586b57f3fab555ac27f9ecb9b5c6))
+
+### Miscellaneous
+
+- Send repo activity notifications to discord ([3459c9a](https://github.com/zandoh/tsbus/commit/3459c9ad92b876daf3d6f739b99d0fe11ec20a0b))
+- Namespace Discord webhook secrets with TONK\_ prefix ([552e49e](https://github.com/zandoh/tsbus/commit/552e49e773498b989d73f403ca84bdfa70ed56cf))
+- **ci:** Add temporary encrypted secret export for tonk re-keying ([0619b02](https://github.com/zandoh/tsbus/commit/0619b023d3feaa1eff43029ee31b052e0934e560))
+- **ci:** Remove temporary secret export workflow ([212f600](https://github.com/zandoh/tsbus/commit/212f6002a2db139ee3a31e840c6c43e976a353e2))
+- Migrate to tonk v2 ([04cc4ce](https://github.com/zandoh/tsbus/commit/04cc4ce6a4b7d5d3eb94bee2b9e0cdf19db685b9))
+- Gate pages, release, and extension publishing on checks ([ec3f192](https://github.com/zandoh/tsbus/commit/ec3f1920f106b0586e567a1b8224da5b6cb28380))
+- Adopt the tonk brand defaults for discord posts ([14ee01e](https://github.com/zandoh/tsbus/commit/14ee01eae52f2d93996d7cfa28a89231a2fa597e))
+
 ## [0.1.0](https://github.com/zandoh/tsbus/releases/tag/v0.1.0) - 2026-07-06
 
 ### Features
